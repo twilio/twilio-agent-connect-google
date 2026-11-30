@@ -1,6 +1,6 @@
 """Example: WhatsApp channel only.
 
-Sets TWILIO_WHATSAPP_NUMBER to enable `connector.whatsapp`, then wires only
+Sets TWILIO_WHATSAPP_NUMBER (or TWILIO_WHATSAPP_NUMBERS) to enable `connector.whatsapp`, then wires only
 that channel to the server (the connector also builds SMS/Voice/Chat, they're
 just not passed in).
 
@@ -24,6 +24,7 @@ Environment Variables (in .env file):
     TWILIO_API_KEY=your_api_key
     TWILIO_API_SECRET=your_api_secret
     TWILIO_PHONE_NUMBER=+1234567890
+    # Several numbers? Use TWILIO_PHONE_NUMBERS=+1234567890,+1987654321 instead (first is the default)
     TWILIO_WHATSAPP_NUMBER=whatsapp:+1234567890
     TWILIO_CONVERSATION_CONFIGURATION_ID=conv_configuration_xxx
 

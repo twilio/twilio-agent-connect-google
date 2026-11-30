@@ -2,6 +2,8 @@
 
 from unittest.mock import Mock, patch
 
+from tac import TACConfig
+
 from tac_google.connectors._channels import ConnectorChannels
 
 
@@ -61,3 +63,70 @@ class TestRcsAndWhatsappGatedOnResource:
 
         mock_whatsapp_channel.assert_not_called()
         assert channels.whatsapp is None
+
+
+def make_real_config(**senders: list[str]) -> TACConfig:
+    return TACConfig(
+        account_sid="AC" + "0" * 32,
+        auth_token="token",
+        api_key="SK" + "0" * 32,
+        api_secret="secret",
+        conversation_configuration_id="conv_configuration_x",
+        **senders,
+    )
+
+
+class TestMultipleSenders:
+    """Plural allowlists (TAC 2.6.0+) must gate RCS/WhatsApp through the back-filled default."""
+
+    def test_rcs_built_when_only_plural_sender_ids_configured(self):
+        tac = Mock(
+            config=make_real_config(phone_numbers=["+15550001"], rcs_sender_ids=["rcs_a", "rcs_b"])
+        )
+        with patch("tac_google.connectors._channels.RCSChannel") as mock_rcs_channel:
+            channels = ConnectorChannels(tac=tac)
+
+        mock_rcs_channel.assert_called_once_with(tac=tac, config=None)
+        assert channels.rcs is mock_rcs_channel.return_value
+
+    def test_whatsapp_built_when_only_plural_numbers_configured(self):
+        tac = Mock(
+            config=make_real_config(
+                phone_numbers=["+15550001"],
+                whatsapp_numbers=["whatsapp:+15550001", "whatsapp:+15550002"],
+            )
+        )
+        with patch("tac_google.connectors._channels.WhatsAppChannel") as mock_whatsapp_channel:
+            channels = ConnectorChannels(tac=tac)
+
+        mock_whatsapp_channel.assert_called_once_with(tac=tac, config=None)
+        assert channels.whatsapp is mock_whatsapp_channel.return_value
+
+    def test_channels_not_built_with_empty_allowlists(self):
+        tac = Mock(config=make_real_config(phone_numbers=["+15550001", "+15550002"]))
+        with (
+            patch("tac_google.connectors._channels.RCSChannel") as mock_rcs_channel,
+            patch("tac_google.connectors._channels.WhatsAppChannel") as mock_whatsapp_channel,
+        ):
+            channels = ConnectorChannels(tac=tac)
+
+        mock_rcs_channel.assert_not_called()
+        mock_whatsapp_channel.assert_not_called()
+        assert channels.rcs is None
+        assert channels.whatsapp is None
+
+    def test_default_sender_is_first_allowlist_entry(self):
+        config = make_real_config(phone_numbers=["+15550001", "+15550002"])
+        assert config.phone_number == "+15550001"
+        assert config.phone_numbers == ["+15550001", "+15550002"]
+
+    def test_singular_sender_back_fills_allowlist(self):
+        config = TACConfig(
+            account_sid="AC" + "0" * 32,
+            auth_token="token",
+            api_key="SK" + "0" * 32,
+            api_secret="secret",
+            conversation_configuration_id="conv_configuration_x",
+            phone_number="+15550001",
+        )
+        assert config.phone_numbers == ["+15550001"]

@@ -98,7 +98,7 @@ dependencies = [
 ### Connectors
 
 Connectors combine agent runtime integration with channel management. Each one:
-- Builds the channel set: SMS and Chat always; RCS and WhatsApp only when `TWILIO_RCS_SENDER_ID` / `TWILIO_WHATSAPP_NUMBER` is configured. Their `*_config` args are tuning only and never enable a channel.
+- Builds the channel set: SMS and Chat always; RCS and WhatsApp only when `TWILIO_RCS_SENDER_ID` / `TWILIO_WHATSAPP_NUMBER` is configured. Their `*_config` args are tuning only and never enable a channel. Gating reads the singular `rcs_sender_id` / `whatsapp_number`, which TAC 2.6.0+ back-fills from the plural allowlists (`TWILIO_PHONE_NUMBERS`, `TWILIO_RCS_SENDER_IDS`, `TWILIO_WHATSAPP_NUMBERS`), so multiple numbers need no code here; `tests/connectors/test_channels.py` covers it.
 - Exposes channels as attributes (`voice`, `sms`, `chat`, and `rcs` / `whatsapp`, which are `None` when not configured). Filter out `None` before handing channels to a server.
 - Registers with TAC via `on_message_ready()` and `on_conversation_ended()`.
 - Calls `tac.register_partner_connector(PartnerConnector.GOOGLE_*, __version__)` in `__init__`, so every outbound Twilio request carries a `tac-google/<version> (<ConnectorName>)` User-Agent token. A new connector needs its own `PartnerConnector` entry, which ships in a `twilio-agent-connect` release.
@@ -114,7 +114,7 @@ Connectors combine agent runtime integration with channel management. Each one:
 
 **ConversationalAgentsConnector**: Dialogflow CX agents (Playbook or Flow) over the `detectIntent` v3 REST API. Derives one stable session id per conversation (a UUID hash of the TAC conversation id, to fit Dialogflow's 36-character limit). Memory is tagged like the CES connector.
 
-**VoiceS2SChannel**: Native speech-to-speech voice for CES. Bridges Twilio Media Streams audio to CES `BidiRunSession`, with CES doing its own STT/TTS. There are no discrete turns, so `process_webhook` is a no-op and `send_response` raises `NotImplementedError`, and it supports neither Conversation Orchestrator nor Conversation Memory for voice.
+**VoiceS2SChannel**: Native speech-to-speech voice for CES. Bridges Twilio Media Streams audio to CES `BidiRunSession`, with CES doing its own STT/TTS. There are no discrete turns, so `process_webhook` is a no-op and `send_response` raises `NotImplementedError`, and it supports neither Conversation Orchestrator nor Conversation Memory for voice. It also ignores which number was dialed: it accepts calls on any number pointed at the server and doesn't validate them against `TWILIO_PHONE_NUMBER(S)` (a known limitation, unlike `VoiceChannel`).
 
 ### Server
 

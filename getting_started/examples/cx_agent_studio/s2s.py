@@ -3,6 +3,9 @@
 Voice audio flows over Twilio Media Streams and the agent does its own speech
 recognition/synthesis over `BidiRunSession`, instead of ConversationRelay.
 
+S2S accepts calls on any number pointed at the server and does not check the dialed
+number against `TWILIO_PHONE_NUMBER` / `TWILIO_PHONE_NUMBERS`.
+
 For ConversationRelay voice instead, see `cascaded.py` in this same folder.
 
 Prerequisites:
@@ -22,6 +25,7 @@ Environment Variables (in .env file):
     TWILIO_API_KEY=your_api_key
     TWILIO_API_SECRET=your_api_secret
     TWILIO_PHONE_NUMBER=+1234567890
+    # Several numbers? Use TWILIO_PHONE_NUMBERS=+1234567890,+1987654321 instead (first is the default)
     TWILIO_CONVERSATION_CONFIGURATION_ID=conv_configuration_xxx
     TWILIO_VOICE_PUBLIC_DOMAIN=your-domain.ngrok.io
 

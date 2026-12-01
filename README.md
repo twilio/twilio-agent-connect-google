@@ -106,8 +106,12 @@ TWILIO_CONVERSATION_CONFIGURATION_ID=conv_configuration_xxx
 # TWILIO_RCS_SENDER_ID=rcs_sender_xxxxxxxxxxxxxxxxxx
 # TWILIO_WHATSAPP_NUMBER=whatsapp:+1234567890
 
-# Optional: several numbers/senders (first is the default), e.g.
+# Optional: several numbers/senders instead of one. Each is an allowlist of your own Twilio
+# numbers; the first entry is the default. If the singular variable is also set, it is the
+# default and is added to the list. Inbound messages to a number not on the list are dropped.
 # TWILIO_PHONE_NUMBERS=+1234567890,+1987654321
+# TWILIO_RCS_SENDER_IDS=rcs_sender_xxxxxxxxxxxxxxxxxx,rcs_sender_yyyyyyyyyyyyyyyyyy
+# TWILIO_WHATSAPP_NUMBERS=whatsapp:+1234567890,whatsapp:+1987654321
 
 # Server Configuration (for Voice)
 TWILIO_VOICE_PUBLIC_DOMAIN=your-domain.ngrok.io

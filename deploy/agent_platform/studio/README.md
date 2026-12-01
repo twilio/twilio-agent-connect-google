@@ -125,7 +125,9 @@ TWILIO_API_SECRET=your_api_secret
 
 # Twilio Configuration
 TWILIO_PHONE_NUMBER=+1234567890
-# Several numbers? Use TWILIO_PHONE_NUMBERS=+1234567890,+1987654321 instead (first is the default)
+# Optional: several numbers (an allowlist of your Twilio numbers; first is the default).
+# Replaces TWILIO_PHONE_NUMBER above; if both are set, that one is the default.
+# TWILIO_PHONE_NUMBERS=+1234567890,+1987654321
 TWILIO_CONVERSATION_CONFIGURATION_ID=conv_configuration_xxxx
 ```
 

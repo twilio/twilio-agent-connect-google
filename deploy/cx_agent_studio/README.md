@@ -178,6 +178,15 @@ TWILIO_RCS_SENDER_ID=rcs_sender_xxxxxxxxxxxxxxxxxx
 TWILIO_WHATSAPP_NUMBER=whatsapp:+1234567890
 ```
 
+**Multiple numbers:** to run the agent on more than one number or sender, use the
+plural variables: `TWILIO_PHONE_NUMBERS` (SMS and Voice), `TWILIO_RCS_SENDER_IDS` and
+`TWILIO_WHATSAPP_NUMBERS`, each a comma-separated list. They are an allowlist of
+*your* Twilio numbers, and the first entry is the default sender. The singular
+variables still work and are added to the list. Inbound messages to a number that
+isn't on the list are dropped (voice falls back to the default number), so list
+every number you point at this server, and point each number's Voice and Messaging
+webhook at the same server. Requires `twilio-agent-connect>=2.6.0`.
+
 Console paths for all of these are in
 [Twilio Requirements](#twilio-requirements). The four credentials
 (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_API_KEY`,
@@ -208,6 +217,10 @@ make create-sa
 the comments: comment out the "cascaded" block, uncomment the "s2s" block.
 Speech-to-speech voice supports neither Conversation Orchestrator nor
 Conversation Memory. Messaging keeps both either way.
+
+Speech-to-speech accepts calls on any number whose webhook points at the server. It
+doesn't check the dialed number against `TWILIO_PHONE_NUMBER` / `TWILIO_PHONE_NUMBERS`,
+unlike cascaded voice, so only point the numbers you want served at it.
 
 ### 6. Deploy
 

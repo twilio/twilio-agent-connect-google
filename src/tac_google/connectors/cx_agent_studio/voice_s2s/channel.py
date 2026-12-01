@@ -11,6 +11,11 @@ abstract interface.
 
 Supports neither Conversation Orchestrator nor Conversation Memory for voice,
 unlike `VoiceChannel` which supports both.
+
+Dialed number: calls to any number pointed at the server are accepted. The dialed
+number is never read or checked against the configured numbers (`TWILIO_PHONE_NUMBER`
+or `TWILIO_PHONE_NUMBERS`), unlike `VoiceChannel`, and the session carries no agent
+number.
 """
 
 from __future__ import annotations

@@ -11,9 +11,9 @@ Twilio's framework for connecting AI agents to voice and messaging channels:
 Feature-focused examples (each builds on one of the connectors above to show a
 single feature in isolation):
 - **WhatsApp channel** ([`features/whatsapp.py`](features/whatsapp.py)) - enable
-  WhatsApp by setting `TWILIO_WHATSAPP_NUMBER`
+  WhatsApp by setting `TWILIO_WHATSAPP_NUMBER` (or `TWILIO_WHATSAPP_NUMBERS` for several)
 - **RCS channel** ([`features/rcs.py`](features/rcs.py)) - enable RCS by
-  setting `TWILIO_RCS_SENDER_ID`
+  setting `TWILIO_RCS_SENDER_ID` (or `TWILIO_RCS_SENDER_IDS` for several)
 - **Chat channel** ([`features/chat/app.py`](features/chat/app.py)) - browser-based
   web chat via the Twilio Conversations JS SDK, with a runnable local server
 
@@ -43,9 +43,21 @@ TWILIO_AUTH_TOKEN=your_auth_token
 TWILIO_API_KEY=your_api_key
 TWILIO_API_SECRET=your_api_secret
 TWILIO_PHONE_NUMBER=+1234567890
+# Optional: several numbers (an allowlist of your Twilio numbers; first is the default).
+# Replaces TWILIO_PHONE_NUMBER above; if both are set, that one is the default.
+# TWILIO_PHONE_NUMBERS=+1234567890,+1987654321
 TWILIO_CONVERSATION_CONFIGURATION_ID=conv_config_xxx
 TWILIO_VOICE_PUBLIC_DOMAIN=your-domain.ngrok.io
 ```
+
+**Multiple numbers:** to run the agent on more than one number or sender, use the
+plural variables: `TWILIO_PHONE_NUMBERS` (SMS and Voice), `TWILIO_RCS_SENDER_IDS` and
+`TWILIO_WHATSAPP_NUMBERS`, each a comma-separated list. They are an allowlist of
+*your* Twilio numbers, and the first entry is the default sender. The singular
+variables still work and are added to the list. Inbound messages to a number that
+isn't on the list are dropped (voice falls back to the default number), so list
+every number you point at this server, and point each number's Voice and Messaging
+webhook at the same server. Requires `twilio-agent-connect>=2.6.0`.
 
 ### 3. Authenticate
 
@@ -96,6 +108,9 @@ TWILIO_AUTH_TOKEN=your_auth_token
 TWILIO_API_KEY=your_api_key
 TWILIO_API_SECRET=your_api_secret
 TWILIO_PHONE_NUMBER=+1234567890
+# Optional: several numbers (an allowlist of your Twilio numbers; first is the default).
+# Replaces TWILIO_PHONE_NUMBER above; if both are set, that one is the default.
+# TWILIO_PHONE_NUMBERS=+1234567890,+1987654321
 TWILIO_CONVERSATION_CONFIGURATION_ID=conv_config_xxx
 TWILIO_VOICE_PUBLIC_DOMAIN=your-domain.ngrok.io
 ```
@@ -147,6 +162,9 @@ TWILIO_AUTH_TOKEN=your_auth_token
 TWILIO_API_KEY=your_api_key
 TWILIO_API_SECRET=your_api_secret
 TWILIO_PHONE_NUMBER=+1234567890
+# Optional: several numbers (an allowlist of your Twilio numbers; first is the default).
+# Replaces TWILIO_PHONE_NUMBER above; if both are set, that one is the default.
+# TWILIO_PHONE_NUMBERS=+1234567890,+1987654321
 TWILIO_CONVERSATION_CONFIGURATION_ID=conv_config_xxx
 TWILIO_VOICE_PUBLIC_DOMAIN=your-domain.ngrok.io
 ```
@@ -202,6 +220,9 @@ TWILIO_AUTH_TOKEN=your_auth_token
 TWILIO_API_KEY=your_api_key
 TWILIO_API_SECRET=your_api_secret
 TWILIO_PHONE_NUMBER=+1234567890
+# Optional: several numbers (an allowlist of your Twilio numbers; first is the default).
+# Replaces TWILIO_PHONE_NUMBER above; if both are set, that one is the default.
+# TWILIO_PHONE_NUMBERS=+1234567890,+1987654321
 TWILIO_CONVERSATION_CONFIGURATION_ID=conv_config_xxx
 TWILIO_VOICE_PUBLIC_DOMAIN=your-domain.ngrok.io
 ```
@@ -254,6 +275,9 @@ TWILIO_AUTH_TOKEN=your_auth_token
 TWILIO_API_KEY=your_api_key
 TWILIO_API_SECRET=your_api_secret
 TWILIO_PHONE_NUMBER=+1234567890
+# Optional: several numbers (an allowlist of your Twilio numbers; first is the default).
+# Replaces TWILIO_PHONE_NUMBER above; if both are set, that one is the default.
+# TWILIO_PHONE_NUMBERS=+1234567890,+1987654321
 TWILIO_CONVERSATION_CONFIGURATION_ID=conv_config_xxx
 TWILIO_VOICE_PUBLIC_DOMAIN=your-domain.ngrok.io
 ```
@@ -305,6 +329,9 @@ TWILIO_AUTH_TOKEN=your_auth_token
 TWILIO_API_KEY=your_api_key
 TWILIO_API_SECRET=your_api_secret
 TWILIO_PHONE_NUMBER=+1234567890
+# Optional: several numbers (an allowlist of your Twilio numbers; first is the default).
+# Replaces TWILIO_PHONE_NUMBER above; if both are set, that one is the default.
+# TWILIO_PHONE_NUMBERS=+1234567890,+1987654321
 TWILIO_WHATSAPP_NUMBER=whatsapp:+1234567890
 TWILIO_CONVERSATION_CONFIGURATION_ID=conv_config_xxx
 ```
@@ -342,7 +369,7 @@ RCS sender configured for your account.
 ### 1. Configure Environment
 
 Same `.env` as the WhatsApp example, but with `TWILIO_RCS_SENDER_ID` instead
-of `TWILIO_WHATSAPP_NUMBER`.
+of `TWILIO_WHATSAPP_NUMBER` (the plural `TWILIO_RCS_SENDER_IDS` also works).
 
 ### 2. Authenticate
 

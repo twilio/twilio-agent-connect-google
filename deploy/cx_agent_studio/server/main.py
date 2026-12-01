@@ -5,7 +5,7 @@ to an agent built in CX Agent Studio. Config comes from env vars: from
 cx_agent_studio/.env locally, injected on Cloud Run.
 
 Messaging covers SMS and Chat always, plus RCS and WhatsApp when
-TWILIO_RCS_SENDER_ID / TWILIO_WHATSAPP_NUMBER are set. All of them share the
+TWILIO_RCS_SENDER_ID(S) / TWILIO_WHATSAPP_NUMBER(S) are set. All of them share the
 one Conversation Orchestrator webhook; each channel picks out its own traffic.
 
 Defaults to the "cascaded" voice approach (ConversationRelay — Twilio does
@@ -61,8 +61,8 @@ connector = CXAgentStudioConnector(
 # )
 
 # Every messaging channel the connector actually built. SMS and Chat are
-# always built; RCS and WhatsApp only when TWILIO_RCS_SENDER_ID /
-# TWILIO_WHATSAPP_NUMBER are set in .env, and are None otherwise — hence the
+# always built; RCS and WhatsApp only when TWILIO_RCS_SENDER_ID(S) /
+# TWILIO_WHATSAPP_NUMBER(S) are set in .env, and are None otherwise — hence the
 # filter. Registering a channel matters: channels self-filter on
 # author.channel, so an inbound message on an *unregistered* channel is
 # silently dropped rather than answered.

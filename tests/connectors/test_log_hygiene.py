@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 import requests
 from google.genai.errors import APIError
+from tac.models.voice import TwiMLRequest
 
 from tac_google.connectors._errors import describe_error
 from tac_google.connectors.agent_platform.adk_connector import ADKAgentEngineConnector
@@ -152,6 +153,33 @@ class TestVoiceS2S:
         await channel.process_webhook({"message": SECRET})
 
         assert SECRET not in _logged(records)
+
+    @pytest.mark.asyncio
+    async def test_failed_conversation_ended_callback_logs_error_type_only(self, records):
+        channel = make_bare_channel()
+        channel.tac.trigger_conversation_ended = AsyncMock(side_effect=RuntimeError(SECRET))
+        channel._start_conversation("CA1")
+
+        await channel._end_conversation("CA1")
+
+        logged = _logged(records)
+        assert "Error in conversation ended callback" in logged
+        assert "RuntimeError" in logged
+        assert SECRET not in logged
+
+    @pytest.mark.asyncio
+    async def test_rejected_call_logs_masked_dialed_number(self, records):
+        channel = make_bare_channel()
+        channel.tac.config.phone_numbers = ["+15555550100"]
+        channel.tac.trigger_error = AsyncMock()
+
+        await channel.handle_incoming_call(
+            twiml_request=TwiMLRequest(To="+15555550199", CallSid="CA1")
+        )
+
+        logged = _logged(records)
+        assert "Rejected inbound call" in logged
+        assert "+15555550199" not in logged
 
     @pytest.mark.asyncio
     async def test_failed_task_logs_status_without_body_or_message(self, records):

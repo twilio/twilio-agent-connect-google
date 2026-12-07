@@ -9,6 +9,7 @@ import pytest
 from tac.channels.messaging import MessagingChannel
 from tac.channels.websocket_protocol import WebSocketDisconnectError
 from tac.core.logging import get_logger
+from tac.models.voice import TwiMLRequest
 
 from tac_google.connectors.cx_agent_studio.server import CXAgentStudioFastAPIServer
 from tac_google.connectors.cx_agent_studio.voice_s2s.channel import (
@@ -155,6 +156,61 @@ class TestHandleIncomingCall:
             await channel.handle_incoming_call()
 
 
+class TestDialedNumberAllowList:
+    CONFIGURED = "+15555550100"
+
+    def make_channel(self) -> VoiceS2SChannel:
+        channel = make_bare_channel()
+        channel.tac = SimpleNamespace(
+            config=SimpleNamespace(
+                phone_numbers=[self.CONFIGURED],
+                voice_public_domain="my.example",
+                voice_websocket_path="/ws",
+            ),
+            trigger_error=AsyncMock(),
+        )
+        return channel
+
+    @pytest.mark.asyncio
+    async def test_call_to_unconfigured_number_is_rejected_and_reported(self):
+        channel = self.make_channel()
+
+        twiml = await channel.handle_incoming_call(
+            twiml_request=TwiMLRequest(To="+15555550199", CallSid="CA1")
+        )
+
+        assert "<Reject" in twiml
+        assert "<Connect" not in twiml
+        channel.tac.trigger_error.assert_awaited_once()
+        context = channel.tac.trigger_error.await_args.args[1]
+        assert context["dropped_inbound"] is True
+        assert context["call_sid"] == "CA1"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("dialed", [CONFIGURED, "sip:agent@example.com", "client:agent", None])
+    async def test_configured_sip_client_or_missing_number_connects(self, dialed):
+        channel = self.make_channel()
+
+        twiml = await channel.handle_incoming_call(
+            twiml_request=TwiMLRequest(To=dialed, CallSid="CA1")
+        )
+
+        assert "wss://my.example/ws" in twiml
+        channel.tac.trigger_error.assert_not_awaited()
+
+    def test_requires_configured_phone_numbers(self):
+        tac = Mock()
+        tac.config.phone_numbers = []
+        with (
+            patch(
+                "tac_google.connectors.cx_agent_studio.voice_s2s.channel.google.auth.default",
+                return_value=(Mock(), "p"),
+            ),
+            pytest.raises(ValueError, match="phone_number"),
+        ):
+            VoiceS2SChannel(tac=tac, agent_id="projects/p/locations/us/apps/a")
+
+
 class TestNoOpChannelMethods:
     @pytest.mark.asyncio
     async def test_process_webhook_is_a_noop(self):
@@ -174,7 +230,9 @@ class TestSessionLifecycle:
     def test_init_creates_empty_session_store(self):
         with patch("google.auth.default", return_value=(Mock(), "p")):
             channel = VoiceS2SChannel(
-                tac=SimpleNamespace(config=SimpleNamespace(account_sid="ACtest")),
+                tac=SimpleNamespace(
+                    config=SimpleNamespace(account_sid="ACtest", phone_numbers=["+15555550100"])
+                ),
                 agent_id="projects/p/locations/us/apps/a",
             )
 

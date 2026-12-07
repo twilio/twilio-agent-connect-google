@@ -272,3 +272,16 @@ class TestHandleMessageMemoryCommit:
         ):
             await connector._handle_message("hello", context, Mock())
         assert context.conversation_id not in connector._last_injected_memory
+
+
+class TestSessionName:
+    @pytest.mark.asyncio
+    async def test_conversation_id_is_url_encoded_in_the_session_path(self):
+        connector = make_bare_connector()
+        context = make_context(conv_id="../other/sessions/x:runSession?y#z")
+        with patch.object(connector, "_run_session", new=AsyncMock(return_value="reply")) as run:
+            await connector._handle_message("hello", context, None)
+
+        assert run.await_args.args[0] == (
+            "projects/p/locations/us/apps/a/sessions/..%2Fother%2Fsessions%2Fx%3ArunSession%3Fy%23z"
+        )

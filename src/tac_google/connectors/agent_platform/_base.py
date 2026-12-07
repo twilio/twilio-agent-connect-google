@@ -26,6 +26,7 @@ from tac_google.connectors._injected_memory import (
     new_injected_memory_cache,
     was_injected,
 )
+from tac_google.connectors._validation import require_dns_label
 
 if TYPE_CHECKING:
     from vertexai._genai.types.common import AgentEngine
@@ -151,7 +152,7 @@ class AgentEngineConnectorBase:
         if agent.api_resource is None or agent.api_resource.name is None:
             raise ValueError("agent.api_resource.name is unset — pass a fetched, deployed agent")
         resource_name = agent.api_resource.name  # projects/P/locations/L/reasoningEngines/ID
-        location = resource_name.split("/")[3]
+        location = require_dns_label(resource_name.split("/")[3], "agent location")
         return f"https://{location}-aiplatform.googleapis.com/v1/{resource_name}"
 
     async def _create_session(self, sessions_url: str, session_id: str, user_id: str) -> None:

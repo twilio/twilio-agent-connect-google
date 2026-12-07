@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
+from urllib.parse import quote
 
 import google.auth
 from google.auth.transport.requests import AuthorizedSession
@@ -155,7 +156,7 @@ class CXAgentStudioConnector:
             message, memory_to_commit = self._maybe_tag_memory(
                 user_message, context, memory_response
             )
-            session = f"{self.agent_id}/sessions/{conv_id}"
+            session = f"{self.agent_id}/sessions/{quote(conv_id, safe='')}"
             reply = await self._run_session(session, message, context)
             if memory_to_commit is not None:
                 self._last_injected_memory[conv_id] = memory_to_commit

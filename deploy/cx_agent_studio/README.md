@@ -218,9 +218,9 @@ the comments: comment out the "cascaded" block, uncomment the "s2s" block.
 Speech-to-speech voice supports neither Conversation Orchestrator nor
 Conversation Memory. Messaging keeps both either way.
 
-Speech-to-speech accepts calls on any number whose webhook points at the server. It
-doesn't check the dialed number against `TWILIO_PHONE_NUMBER` / `TWILIO_PHONE_NUMBERS`,
-unlike cascaded voice, so only point the numbers you want served at it.
+Speech-to-speech answers a call with `<Reject/>` when the dialed number isn't in
+`TWILIO_PHONE_NUMBER` / `TWILIO_PHONE_NUMBERS`, so list every number whose voice
+webhook points at the server.
 
 ### 6. Deploy
 

@@ -10,10 +10,11 @@ registered here instead.
 
 from __future__ import annotations
 
-from fastapi import Depends, FastAPI, Response, WebSocket
+from fastapi import Depends, FastAPI, Request, Response, WebSocket
 from tac.channels.messaging import MessagingChannel
 from tac.channels.voice import VoiceChannel
 from tac.core.tac import TAC
+from tac.models.voice import TwiMLRequest
 from tac.server import (
     FastAPIWebSocketAdapter,
     TACServerConfig,
@@ -88,9 +89,11 @@ class CXAgentStudioFastAPIServer(TACFastAPIServer):
         ws_sig = build_websocket_signature_dependency(self.tac.config.auth_token)
 
         @app.post(self.config.twiml_path, dependencies=[Depends(http_sig)])
-        async def s2s_twiml() -> Response:
+        async def s2s_twiml(request: Request) -> Response:
             """Generate TwiML that connects the call to Twilio Media Streams."""
-            xml = await vc.handle_incoming_call()
+            form = await request.form()
+            form_dict = {k: v for k, v in form.items() if isinstance(v, str)}
+            xml = await vc.handle_incoming_call(twiml_request=TwiMLRequest.from_form(form_dict))
             return Response(content=xml, media_type="application/xml")
 
         @app.websocket(self.tac.config.voice_websocket_path)

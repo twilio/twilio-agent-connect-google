@@ -12,10 +12,10 @@ abstract interface.
 Supports neither Conversation Orchestrator nor Conversation Memory for voice,
 unlike `VoiceChannel` which supports both.
 
-Dialed number: calls to any number pointed at the server are accepted. The dialed
-number is never read or checked against the configured numbers (`TWILIO_PHONE_NUMBER`
-or `TWILIO_PHONE_NUMBERS`), unlike `VoiceChannel`, and the session carries no agent
-number.
+Dialed number: a call whose dialed number (`To`) is not one of the configured
+numbers (`TWILIO_PHONE_NUMBER` or `TWILIO_PHONE_NUMBERS`) is answered with
+`<Reject/>`. SIP (`sip:`) and Twilio Client (`client:`) calls are not checked. The
+session carries no agent number.
 """
 
 from __future__ import annotations
@@ -35,6 +35,8 @@ from tac.core.analytics import track_event
 from tac.core.logging import get_logger
 from tac.core.tac import TAC
 from tac.models.session import ConversationSession
+from tac.models.voice import TwiMLRequest
+from tac.utils.redaction import mask_phone
 from twilio.twiml.voice_response import VoiceResponse
 
 from tac_google.connectors._errors import describe_error
@@ -58,6 +60,16 @@ _TWILIO_AUDIO_SAMPLE_RATE = 8000
 # up on endSession.
 _END_OF_CALL_MARK_NAME = "end_of_call"
 _END_OF_CALL_MARK_TIMEOUT_S = 5
+
+# SIP and Twilio Client calls address the agent with a URI, not a phone number,
+# so the configured phone numbers can't vouch for them either way.
+_NON_PHONE_ADDRESS_PREFIXES = ("sip:", "client:")
+
+
+def _is_unconfigured_dialed_number(dialed: str | None, phone_numbers: list[str]) -> bool:
+    if not dialed or dialed.lower().startswith(_NON_PHONE_ADDRESS_PREFIXES):
+        return False
+    return dialed not in phone_numbers
 
 
 def _extract_path_segment(resource_name: str, segment: str) -> str | None:
@@ -90,6 +102,13 @@ class VoiceS2SChannel(BaseChannel):
         config: VoiceS2SConfig | dict[str, Any] | None = None,
     ) -> None:
         super().__init__(tac, memory_mode="never")
+
+        if not tac.config.phone_numbers:
+            raise ValueError(
+                "phone_number(s) is required for the VoiceS2S channel. "
+                "Set TWILIO_PHONE_NUMBER / TWILIO_PHONE_NUMBERS or "
+                "provide phone_number / phone_numbers in TACConfig."
+            )
 
         # Owned here rather than inherited: BaseChannel stopped providing session
         # storage in the SDK (only VoiceChannel keeps it), and S2S has no
@@ -166,8 +185,7 @@ class VoiceS2SChannel(BaseChannel):
             logger.error(
                 "Error in conversation ended callback",
                 conversation_id=conv_id,
-                error=str(e),
-                exc_info=True,
+                error_type=type(e).__name__,
             )
 
         track_event(
@@ -184,7 +202,11 @@ class VoiceS2SChannel(BaseChannel):
             channel=self.get_channel_name(),
         )
 
-    async def handle_incoming_call(self, websocket_url: str | None = None) -> str:
+    async def handle_incoming_call(
+        self,
+        websocket_url: str | None = None,
+        twiml_request: TwiMLRequest | None = None,
+    ) -> str:
         """Generate TwiML that connects the call to Twilio Media Streams.
 
         Unlike ConversationRelay, this carries raw audio — CES does its own
@@ -201,7 +223,18 @@ class VoiceS2SChannel(BaseChannel):
                 server) for transport facts this channel can't derive, such
                 as a per-call affinity token. Takes precedence over the
                 `TACConfig.voice_public_domain`-derived default.
+            twiml_request: The incoming Twilio voice webhook. When its dialed
+                number (`To`) is a phone number outside `TACConfig.phone_numbers`,
+                the call is answered with `<Reject/>` and reported through
+                `TAC.on_error` with `dropped_inbound`.
         """
+        if twiml_request is not None and _is_unconfigured_dialed_number(
+            twiml_request.to_number, self.tac.config.phone_numbers
+        ):
+            return await self._reject_unconfigured_call(
+                twiml_request.call_sid, twiml_request.to_number
+            )
+
         if websocket_url is not None:
             resolved_websocket_url = websocket_url
         elif self.tac.config.voice_public_domain:
@@ -217,6 +250,17 @@ class VoiceS2SChannel(BaseChannel):
         response = VoiceResponse()
         connect = response.connect()
         connect.stream(url=resolved_websocket_url)
+        return str(response)
+
+    async def _reject_unconfigured_call(self, call_sid: str | None, dialed: str | None) -> str:
+        reason = "Rejected inbound call to a number not in the configured phone_numbers"
+        logger.error(reason, call_sid=call_sid, dialed=mask_phone(dialed))
+        await self.tac.trigger_error(
+            RuntimeError(reason),
+            {"call_sid": call_sid, "channel": "VOICE", "dropped_inbound": True},
+        )
+        response = VoiceResponse()
+        response.reject()
         return str(response)
 
     def _config_message(self, session: str) -> dict[str, Any]:

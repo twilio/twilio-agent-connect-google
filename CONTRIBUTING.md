@@ -9,6 +9,7 @@ We'd love for you to contribute to our source code and to make `twilio-agent-con
 - [Documentation Fixes](#want-a-doc-fix)
 - [Submission Guidelines](#submission-guidelines)
 - [Coding Rules](#coding-rules)
+- [Security](#security)
 
 ## Code of Conduct
 
@@ -117,5 +118,31 @@ If one of those jobs fails, its job summary shows the commands to reproduce it l
 
 1. Keep supporting that version: avoid or guard the SDK API that is missing or different there.
 2. Drop it on purpose: raise the lower bound of every `twilio-agent-connect` requirement in `pyproject.toml` and run `uv lock`. The matrix follows the new range automatically.
+
+## Security
+
+### Secure Coding Practice
+
+Contributions follow the [OWASP Secure Coding Practices Quick Reference Guide](https://owasp.org/www-project-secure-coding-practices-quick-reference-guide/), plus these project rules:
+
+- **Validate inbound Twilio requests** - Inbound routes come from the core SDK's `TACFastAPIServer`, which checks the `X-Twilio-Signature` of every route it registers and of the voice WebSocket handshake against the configured Auth Token: an HTTP request with a missing or invalid signature gets a 403, and a WebSocket is closed with code 1008 before it is accepted. `CXAgentStudioFastAPIServer` (`src/tac_google/connectors/cx_agent_studio/server.py`) registers the speech-to-speech TwiML route and Media Streams WebSocket behind the same checks, with `build_http_signature_dependency` and `build_websocket_signature_dependency` from `tac.server`. Protect any new inbound route the same way. Routes an app adds on `server.app`, such as the chat example's `/token`, are not validated by TAC. The deploy guides run on Cloud Run with `--allow-unauthenticated`, so the signature check is what authenticates Twilio's requests.
+- **Keep content and credentials out of logs** - Never log message bodies, transcripts, memory, call audio, agent responses, tool arguments or results, Google access tokens, Twilio credentials or `Authorization` headers, or unmasked phone numbers and emails. Log identifiers such as the conversation ID instead. Log through `get_logger()` from `tac.core.logging` (also exported as `tac.get_logger()`), whose formatters scrub phone and email patterns as a safety net; mask any address you do need with `mask_phone`, `mask_email` or `mask_address` (`tac.utils.redaction`).
+- **Credentials come from configuration** - Twilio credentials come only through `TACConfig` or `TACConfig.from_env()`, and Google credentials only from Application Default Credentials (`google.auth.default()`), which on Cloud Run is the service's runtime service account. The deploy guides store the Twilio credentials in Secret Manager (`secret/secrets.sh`) and pass them to Cloud Run with `--set-secrets`. Never put real credentials or service account keys in code, examples, tests or fixtures: use obvious placeholders such as `ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`, `your_auth_token` or `token`, and keep `.env` files out of commits. Secret scanning with push protection is enabled on this repository.
+- **Call fixed hosts** - The connectors call only Google Cloud API hosts: `https://ces.googleapis.com` and `wss://ces.googleapis.com` (CX Agent Studio), `https://dialogflow.googleapis.com` or `https://<location>-dialogflow.googleapis.com` (Conversational Agents), and `https://<location>-aiplatform.googleapis.com` and the Vertex AI SDK (Agent Platform), where `<location>` comes from the configured agent resource name. The Media Streams URL in the speech-to-speech TwiML comes from the configured `voice_public_domain`, not from the request. Never build a host from webhook, message, media stream or agent output.
+- **Validate input at the boundary** - Check configured resource names before use, as `ConversationalAgentsConnector` does for `agent_id`, and parse configuration with Pydantic models such as `VoiceS2SConfig`, which rejects unknown fields. Read Google API responses defensively, with `.get()` and type checks rather than direct indexing, as the `_parse_response` helpers do. Agent Engine session IDs pass through `_sanitize_session_id` and Dialogflow session IDs are a `uuid5` of the conversation ID; in new code, URL-encode (`urllib.parse.quote(value, safe="")`) or validate an ID before putting it in a URL path.
+- **Locked and pinned dependencies** - Dependencies are locked in `uv.lock`, and CI installs with `uv sync --frozen`, so commit the lock file with any dependency change. Dependabot opens weekly update PRs for uv, pip (`.github/ci-requirements.txt` and the ADK deploy agent's `requirements.txt`) and GitHub Actions, and Dependabot security updates are enabled. GitHub Actions are pinned to full commit SHAs with the version in a comment; pin new ones the same way.
+- **Reviewed changes only** - `main` takes changes only through pull requests, with a code owner's approval. New pushes dismiss earlier approvals, and the latest push must be approved by someone other than its author. Force pushes to and deletion of `main` are blocked.
+
+### Security Tests
+
+These tests run in CI with the rest of `make test`:
+
+- **Session IDs in URL paths** - `tests/connectors/agent_platform/test_base.py` - `TestSanitizeSessionId` (a conversation ID is reduced to lowercase letters, digits and hyphens before it becomes an Agent Engine session ID).
+- **Outbound hosts**
+  - `tests/connectors/agent_platform/test_base.py` - `TestAgentEngineBaseUrl` (the Agent Engine host comes from the deployed agent's resource name, and an agent without one is rejected).
+  - `tests/connectors/test_cx_agent_studio_voice_s2s.py` - `TestHandleIncomingCall` (the Media Streams URL comes from the host-supplied URL or the configured `voice_public_domain`, and a call with neither raises).
+- **Sender allow-lists** - `tests/connectors/test_channels.py` - `TestRcsAndWhatsappGatedOnResource` and `TestMultipleSenders` (RCS and WhatsApp channels are built only when their sender IDs or numbers are configured).
+
+New security-relevant behaviour comes with a test listed here.
 
 [github]: https://github.com/twilio/twilio-agent-connect-google

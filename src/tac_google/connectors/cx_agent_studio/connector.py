@@ -22,6 +22,7 @@ from tac.models.tac import TACMemoryResponse
 
 from tac_google._version import __version__
 from tac_google.connectors._channels import ConnectorChannels
+from tac_google.connectors._errors import describe_error
 from tac_google.connectors._injected_memory import (
     is_voice,
     new_injected_memory_cache,
@@ -164,8 +165,7 @@ class CXAgentStudioConnector:
             logger.error(
                 "Error processing message",
                 conversation_id=context.conversation_id,
-                error=str(e),
-                exc_info=True,
+                error=describe_error(e),
             )
             return "I encountered an error processing your message. Please try again."
 
@@ -258,7 +258,6 @@ class CXAgentStudioConnector:
             "CES ended the session — hanging up",
             conversation_id=context.conversation_id,
             session_escalated=metadata.get("session_escalated"),
-            reason=metadata.get("reason"),
         )
         context.pending_handoff_data = PendingHandoffData(handoffData="call_ended")
 

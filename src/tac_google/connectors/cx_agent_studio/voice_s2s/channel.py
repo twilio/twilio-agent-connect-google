@@ -24,7 +24,6 @@ import asyncio
 import audioop
 import base64
 import json
-import traceback
 from datetime import datetime
 from typing import Any
 
@@ -38,6 +37,7 @@ from tac.core.tac import TAC
 from tac.models.session import ConversationSession
 from twilio.twiml.voice_response import VoiceResponse
 
+from tac_google.connectors._errors import describe_error
 from tac_google.connectors.cx_agent_studio.voice_s2s.config import VoiceS2SConfig
 
 logger = get_logger(__name__)
@@ -283,7 +283,9 @@ class VoiceS2SChannel(BaseChannel):
                     stream_sid = start.get("streamSid")
                     call_sid = start.get("callSid")
                     if not call_sid:
-                        logger.warning("Media stream 'start' missing callSid", data=data)
+                        logger.warning(
+                            "Media stream 'start' missing callSid", stream_sid=stream_sid
+                        )
                         continue
 
                     conv_id = call_sid
@@ -433,10 +435,8 @@ class VoiceS2SChannel(BaseChannel):
                 if exc is not None:
                     logger.error(
                         "VoiceS2SChannel task failed",
-                        error=str(exc),
-                        traceback="".join(
-                            traceback.format_exception(type(exc), exc, exc.__traceback__)
-                        ),
+                        conversation_id=conv_id,
+                        error=describe_error(exc),
                     )
         except WebSocketDisconnectError:
             logger.info("Media stream WebSocket disconnected", conversation_id=conv_id)
@@ -454,7 +454,7 @@ class VoiceS2SChannel(BaseChannel):
         self, webhook_data: dict[str, Any], idempotency_token: str | None = None
     ) -> None:
         """Not used — S2S has no Conversation Orchestrator text-turn webhook."""
-        logger.debug("process_webhook is a no-op for VoiceS2SChannel", data=webhook_data)
+        logger.debug("process_webhook is a no-op for VoiceS2SChannel")
 
     async def send_response(
         self,

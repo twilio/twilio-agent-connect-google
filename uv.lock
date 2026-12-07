@@ -2135,7 +2135,7 @@ wheels = [
 
 [[package]]
 name = "twilio-agent-connect"
-version = "2.6.0"
+version = "2.7.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
@@ -2143,9 +2143,9 @@ dependencies = [
     { name = "segment-analytics-python" },
     { name = "twilio" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/bc/c6/60321277e238cb77381aaa4683b0fe63d5d0062112b418923aa0d3003870/twilio_agent_connect-2.6.0.tar.gz", hash = "sha256:4c423db7c0ab8278ae78360d4f08a09933e48a1362644c5143ac3f14967d11ba", size = 149472, upload-time = "2026-11-17T23:20:07.913Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/92/1d/97dd037f67a24fdba8696211ddf4a5064aa901277119f042c39b02a024bc/twilio_agent_connect-2.7.0.tar.gz", hash = "sha256:ac49711adba44b609fb3e9a7d485b6f7ab0b6e00db437f3141de089eee86e346", size = 153718, upload-time = "2026-12-03T15:17:13.987Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ac/0c/ae9c3858c45e3b6caa63e8681d1f4244cd296ae0d8196deac03233548db1/twilio_agent_connect-2.6.0-py3-none-any.whl", hash = "sha256:f2d716370a62e880f3bca023fc7ceadd0e8be069057275545c44a845173b5680", size = 196210, upload-time = "2026-11-17T23:20:06.454Z" },
+    { url = "https://files.pythonhosted.org/packages/ac/03/d2cf326f36f2a8dd29b34a5d26b8d01d7c8ea6e30e468a5d308c53b70ca6/twilio_agent_connect-2.7.0-py3-none-any.whl", hash = "sha256:916651fe0f7020ef1a2c42cf346c1d75bd38e82a6f3eae221e1f2f9d69849154", size = 200557, upload-time = "2026-12-03T15:17:12.693Z" },
 ]
 
 [package.optional-dependencies]
@@ -2223,9 +2223,9 @@ requires-dist = [
     { name = "requests", marker = "extra == 'conversational-agents'", specifier = ">=2,<3" },
     { name = "requests", marker = "extra == 'cx-agent-studio'", specifier = ">=2,<3" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.8.0,<1" },
-    { name = "twilio-agent-connect", specifier = ">=2.6.0,<3" },
-    { name = "twilio-agent-connect", extras = ["server"], marker = "extra == 'dev'", specifier = ">=2.6.0,<3" },
-    { name = "twilio-agent-connect", extras = ["server"], marker = "extra == 'server'", specifier = ">=2.6.0,<3" },
+    { name = "twilio-agent-connect", specifier = ">=2.7.0,<3" },
+    { name = "twilio-agent-connect", extras = ["server"], marker = "extra == 'dev'", specifier = ">=2.7.0,<3" },
+    { name = "twilio-agent-connect", extras = ["server"], marker = "extra == 'server'", specifier = ">=2.7.0,<3" },
     { name = "types-google-cloud-ndb", marker = "extra == 'dev'", specifier = ">=2.0.0" },
     { name = "websockets", marker = "extra == 'cx-agent-studio'", specifier = ">=14,<16" },
 ]

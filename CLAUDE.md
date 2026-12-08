@@ -114,7 +114,7 @@ Connectors combine agent runtime integration with channel management. Each one:
 
 **ConversationalAgentsConnector**: Dialogflow CX agents (Playbook or Flow) over the `detectIntent` v3 REST API. Derives one stable session id per conversation (a UUID hash of the TAC conversation id, to fit Dialogflow's 36-character limit). Memory is tagged like the CES connector.
 
-**VoiceS2SChannel**: Native speech-to-speech voice for CES. Bridges Twilio Media Streams audio to CES `BidiRunSession`, with CES doing its own STT/TTS. There are no discrete turns, so `process_webhook` is a no-op and `send_response` raises `NotImplementedError`, and it supports neither Conversation Orchestrator nor Conversation Memory for voice. It also ignores which number was dialed: it accepts calls on any number pointed at the server and doesn't validate them against `TWILIO_PHONE_NUMBER(S)` (a known limitation, unlike `VoiceChannel`).
+**VoiceS2SChannel**: Native speech-to-speech voice for CES. Bridges Twilio Media Streams audio to CES `BidiRunSession`, with CES doing its own STT/TTS. There are no discrete turns, so `process_webhook` is a no-op and `send_response` raises `NotImplementedError`, and it supports neither Conversation Orchestrator nor Conversation Memory for voice. It requires `TWILIO_PHONE_NUMBER(S)`, and `handle_incoming_call` answers a call whose dialed phone number (`To`) isn't one of them with `<Reject/>` and reports it through `TAC.on_error` with `dropped_inbound`; SIP and Twilio Client calls aren't checked. `CXAgentStudioFastAPIServer` passes it the parsed TwiML webhook.
 
 ### Server
 

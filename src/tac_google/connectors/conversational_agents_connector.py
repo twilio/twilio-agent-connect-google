@@ -29,6 +29,7 @@ from tac_google.connectors._injected_memory import (
     new_injected_memory_cache,
     was_injected,
 )
+from tac_google.connectors._validation import require_dns_label
 
 logger = get_logger(__name__)
 
@@ -110,7 +111,7 @@ class ConversationalAgentsConnector:
                 f"got {agent_id!r}"
             )
         self._project = parts[1]
-        location = parts[3]
+        location = require_dns_label(parts[3], "agent_id location")
         self._last_injected_memory = new_injected_memory_cache()
         self.language_code = language_code
         host = (

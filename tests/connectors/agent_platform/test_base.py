@@ -207,6 +207,13 @@ class TestAgentEngineBaseUrl:
         with pytest.raises(ValueError):
             AgentEngineConnectorBase._agent_engine_base_url(agent)
 
+    @pytest.mark.parametrize("location", ["attacker.example?", "attacker.example#", "a.b", ""])
+    def test_raises_when_location_is_not_a_dns_label(self, location):
+        agent = Mock()
+        agent.api_resource.name = f"projects/p/locations/{location}/reasoningEngines/123"
+        with pytest.raises(ValueError, match="DNS label"):
+            AgentEngineConnectorBase._agent_engine_base_url(agent)
+
 
 class TestCreateSession:
     @pytest.mark.asyncio

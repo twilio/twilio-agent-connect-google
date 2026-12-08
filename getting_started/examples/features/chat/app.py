@@ -71,6 +71,10 @@ if __name__ == "__main__":
     async def index() -> FileResponse:
         return FileResponse(str(static_dir / "index.html"))
 
+    # For local development only. This route has no authentication and issues a
+    # token for any identity the caller asks for, so anyone who can reach it can
+    # read and send chat messages as any user. Before exposing the server beyond
+    # localhost, authenticate the caller and derive the identity from that login.
     @server.app.post("/token")
     async def generate_token(request: Request) -> JSONResponse:
         """Generate a Conversations SDK access token."""

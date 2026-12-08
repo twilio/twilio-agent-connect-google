@@ -230,3 +230,28 @@ class TestMessagingAcrossReplicas:
         assert len(sent) == 4
         assert all("user likes pizza" in message for message in sent)
         assert all(len(replica._last_injected_memory) == 0 for replica in replicas)
+
+
+class TestAgentIdValidation:
+    @pytest.mark.parametrize(
+        "agent_id",
+        [
+            "projects/p/agents/a",
+            "projects/p/locations/us-central1/flows/a",
+            "p/locations/us-central1/agents/a",
+            "projects/p/regions/us-central1/agents/a",
+            "",
+        ],
+    )
+    def test_malformed_agent_id_is_rejected(self, agent_id):
+        with pytest.raises(ValueError, match="agent_id must look like"):
+            ConversationalAgentsConnector(tac=Mock(), agent_id=agent_id)
+
+    @pytest.mark.parametrize(
+        "location", ["attacker.example?", "attacker.example#", "a.b", "US-Central1", "-us", ""]
+    )
+    def test_location_that_is_not_a_dns_label_is_rejected(self, location):
+        with pytest.raises(ValueError, match="DNS label"):
+            ConversationalAgentsConnector(
+                tac=Mock(), agent_id=f"projects/p/locations/{location}/agents/a"
+            )

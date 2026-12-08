@@ -443,6 +443,11 @@ browser talks to Twilio directly via the Conversations JS SDK.
 - **Frontend** (`features/chat/public/index.html`) — fetches an access
   token from `POST /token`, then creates and sends messages through the
   Conversations JS SDK.
+
+  `POST /token` is for local development only: it has no authentication and
+  issues a token for whatever identity the request names, so anyone who can
+  reach it can chat as any user. Don't expose it beyond localhost as is. In
+  your own app, authenticate the user and take the identity from their login.
 - **Backend** (`features/chat/app.py`) — a `TACFastAPIServer` with
   `ConversationalAgentsConnector` + `ChatChannel`; `POST /webhook` receives
   Conversation Orchestrator events, calls Dialogflow CX (`detectIntent`) for

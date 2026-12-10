@@ -57,9 +57,16 @@ _TWILIO_AUDIO_SAMPLE_RATE = 8000
 # Twilio buffers/plays outbound media asynchronously, so closing the stream
 # right after sending the last chunk can cut it off. This <Connect>-scoped
 # mark name lets us wait for Twilio's playback-complete echo before hanging
-# up on endSession.
+# up on endSession. The echo arrives once everything queued before the mark
+# has played, so the timeout only needs to outlast a long farewell.
 _END_OF_CALL_MARK_NAME = "end_of_call"
-_END_OF_CALL_MARK_TIMEOUT_S = 5
+_END_OF_CALL_MARK_TIMEOUT_S = 15
+
+# CES can send the rest of the agent's reply after endSession. It streams audio
+# faster than real time, so a 1 s gap means the reply is complete; the cap
+# bounds the hangup if CES never goes quiet.
+_END_SESSION_DRAIN_IDLE_S = 1.0
+_END_SESSION_DRAIN_MAX_S = 10.0
 
 # SIP and Twilio Client calls address the agent with a URI, not a phone number,
 # so the configured phone numbers can't vouch for them either way.
@@ -304,6 +311,13 @@ class VoiceS2SChannel(BaseChannel):
         CES session id is derived from the Twilio call sid), then runs
         Twilio→CES and CES→Twilio concurrently until either side ends the
         call — the first to finish cancels the other.
+
+        - **Barge-in**: on CES's `interruptionSignal`, Twilio's buffered agent
+          audio is cleared and the agent-audio resampler restarts.
+        - **End of session**: on `endSession` (top-level or in `sessionOutput`),
+          audio CES still sends is played, then the call hangs up once Twilio
+          confirms playback finished (up to 15 s). Interruptions are ignored
+          from then on.
         """
         await websocket.accept()
         logger.debug("Media stream WebSocket accepted")
@@ -405,42 +419,42 @@ class VoiceS2SChannel(BaseChannel):
         async def forward_ces_to_twilio() -> None:
             nonlocal ces_to_twilio_state
             await ces_ready.wait()
-            async for message in ces_ws:
+            loop = asyncio.get_running_loop()
+            messages = aiter(ces_ws)
+            drain_deadline: float | None = None
+            while True:
+                try:
+                    if drain_deadline is None:
+                        message = await anext(messages)
+                    else:
+                        remaining = drain_deadline - loop.time()
+                        if remaining <= 0:
+                            break
+                        message = await asyncio.wait_for(
+                            anext(messages), timeout=min(_END_SESSION_DRAIN_IDLE_S, remaining)
+                        )
+                except (StopAsyncIteration, asyncio.TimeoutError):
+                    break
                 data = json.loads(message)
+                session_output = data.get("sessionOutput") or {}
 
-                if "endSession" in data:
-                    logger.info("CES ended the S2S session", conversation_id=conv_id)
-                    if stream_sid:
-                        await websocket.send_text(
-                            json.dumps(
-                                {
-                                    "event": "mark",
-                                    "streamSid": stream_sid,
-                                    "mark": {"name": _END_OF_CALL_MARK_NAME},
-                                }
-                            )
-                        )
-                        try:
-                            await asyncio.wait_for(
-                                playback_flushed.wait(), timeout=_END_OF_CALL_MARK_TIMEOUT_S
-                            )
-                        except asyncio.TimeoutError:
-                            logger.warning(
-                                "Timed out waiting for Twilio to confirm playback before "
-                                "hanging up",
-                                conversation_id=conv_id,
-                            )
-                    return
-
-                if "interruptionSignal" in data:
-                    # Barge-in: flush Twilio's buffered agent audio.
-                    if stream_sid:
-                        await websocket.send_text(
-                            json.dumps({"event": "clear", "streamSid": stream_sid})
-                        )
+                if "endSession" in data or "endSession" in session_output:
+                    if drain_deadline is None:
+                        logger.info("CES ended the S2S session", conversation_id=conv_id)
+                        drain_deadline = loop.time() + _END_SESSION_DRAIN_MAX_S
                     continue
 
-                session_output = data.get("sessionOutput") or {}
+                if "interruptionSignal" in data:
+                    # Ignored while ending so a caller's noise can't cut off the farewell.
+                    if drain_deadline is None:
+                        # The resampler's filter history belongs to the purged audio.
+                        ces_to_twilio_state = None
+                        if stream_sid:
+                            await websocket.send_text(
+                                json.dumps({"event": "clear", "streamSid": stream_sid})
+                            )
+                    continue
+
                 audio_b64 = session_output.get("audio")
                 if not audio_b64 or not stream_sid:
                     continue
@@ -464,6 +478,26 @@ class VoiceS2SChannel(BaseChannel):
                         }
                     )
                 )
+
+            if drain_deadline is not None and stream_sid:
+                await websocket.send_text(
+                    json.dumps(
+                        {
+                            "event": "mark",
+                            "streamSid": stream_sid,
+                            "mark": {"name": _END_OF_CALL_MARK_NAME},
+                        }
+                    )
+                )
+                try:
+                    await asyncio.wait_for(
+                        playback_flushed.wait(), timeout=_END_OF_CALL_MARK_TIMEOUT_S
+                    )
+                except asyncio.TimeoutError:
+                    logger.warning(
+                        "Timed out waiting for Twilio to confirm playback before hanging up",
+                        conversation_id=conv_id,
+                    )
 
         try:
             twilio_task = asyncio.create_task(forward_twilio_to_ces())

@@ -328,6 +328,8 @@ class VoiceS2SChannel(BaseChannel):
         twilio_to_ces_state: Any = None
         ces_to_twilio_state: Any = None
         ces_ready = asyncio.Event()
+        ces_ending = asyncio.Event()
+        twilio_ended = asyncio.Event()
         playback_flushed = asyncio.Event()
 
         async def forward_twilio_to_ces() -> None:
@@ -384,7 +386,9 @@ class VoiceS2SChannel(BaseChannel):
                     )
 
                 elif event == "media":
-                    if ces_ws is None:
+                    # After endSession CES may close its socket, and a send would then fail
+                    # this task and cancel the farewell.
+                    if ces_ws is None or ces_ending.is_set():
                         continue
                     payload = (data.get("media") or {}).get("payload")
                     if not payload:
@@ -419,10 +423,15 @@ class VoiceS2SChannel(BaseChannel):
         async def forward_ces_to_twilio() -> None:
             nonlocal ces_to_twilio_state
             await ces_ready.wait()
+            from websockets.exceptions import ConnectionClosed
+
             loop = asyncio.get_running_loop()
             messages = aiter(ces_ws)
             drain_deadline: float | None = None
             while True:
+                # On Python < 3.12, wait_for can swallow the cancel sent once Twilio's side ends.
+                if twilio_ended.is_set():
+                    break
                 try:
                     if drain_deadline is None:
                         message = await anext(messages)
@@ -435,6 +444,11 @@ class VoiceS2SChannel(BaseChannel):
                         )
                 except (StopAsyncIteration, asyncio.TimeoutError):
                     break
+                except ConnectionClosed:
+                    # Any close after endSession still lets the farewell play out.
+                    if drain_deadline is None:
+                        raise
+                    break
                 data = json.loads(message)
                 session_output = data.get("sessionOutput") or {}
 
@@ -442,6 +456,7 @@ class VoiceS2SChannel(BaseChannel):
                     if drain_deadline is None:
                         logger.info("CES ended the S2S session", conversation_id=conv_id)
                         drain_deadline = loop.time() + _END_SESSION_DRAIN_MAX_S
+                        ces_ending.set()
                     continue
 
                 if "interruptionSignal" in data:
@@ -479,7 +494,7 @@ class VoiceS2SChannel(BaseChannel):
                     )
                 )
 
-            if drain_deadline is not None and stream_sid:
+            if drain_deadline is not None and stream_sid and not twilio_ended.is_set():
                 await websocket.send_text(
                     json.dumps(
                         {
@@ -501,6 +516,7 @@ class VoiceS2SChannel(BaseChannel):
 
         try:
             twilio_task = asyncio.create_task(forward_twilio_to_ces())
+            twilio_task.add_done_callback(lambda _: twilio_ended.set())
             ces_task = asyncio.create_task(forward_ces_to_twilio())
             done, pending = await asyncio.wait(
                 {twilio_task, ces_task}, return_when=asyncio.FIRST_COMPLETED

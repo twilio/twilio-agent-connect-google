@@ -394,6 +394,7 @@ class VoiceS2SChannel(BaseChannel):
         ces_ending = asyncio.Event()
         twilio_ended = asyncio.Event()
         playback_flushed = asyncio.Event()
+        transfer_task: asyncio.Task[None] | None = None
 
         async def forward_twilio_to_ces() -> None:
             nonlocal conv_id, stream_sid, ces_ws, twilio_to_ces_state
@@ -484,7 +485,7 @@ class VoiceS2SChannel(BaseChannel):
                     logger.debug("Ignoring media stream event", event=event)
 
         async def forward_ces_to_twilio() -> None:
-            nonlocal ces_to_twilio_state
+            nonlocal ces_to_twilio_state, transfer_task
             await ces_ready.wait()
             from websockets.exceptions import ConnectionClosed
 
@@ -586,7 +587,10 @@ class VoiceS2SChannel(BaseChannel):
                     )
 
             if escalated and conv_id and not twilio_ended.is_set():
-                await self._transfer_to_handoff_flow(conv_id)
+                # Twilio stops the stream as soon as it accepts the redirect, which
+                # cancels this task; shielding lets the outcome still be reported.
+                transfer_task = asyncio.create_task(self._transfer_to_handoff_flow(conv_id))
+                await asyncio.shield(transfer_task)
 
         try:
             twilio_task = asyncio.create_task(forward_twilio_to_ces())
@@ -609,6 +613,8 @@ class VoiceS2SChannel(BaseChannel):
         except WebSocketDisconnectError:
             logger.info("Media stream WebSocket disconnected", conversation_id=conv_id)
         finally:
+            if transfer_task is not None:
+                await transfer_task
             if ces_ws is not None:
                 await ces_ws.close()
             try:

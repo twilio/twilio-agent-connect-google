@@ -5,6 +5,7 @@ import audioop
 import base64
 import json
 import struct
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -597,14 +598,28 @@ class TestHandleWebsocket:
 class FakeTwilioRestClient:
     """Records `calls(sid).update(...)` and whether the media stream was still open."""
 
-    def __init__(self, twilio_ws: FakeTwilioWebSocket, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        twilio_ws: FakeTwilioWebSocket,
+        error: Exception | None = None,
+        *,
+        stops_stream: bool = False,
+    ) -> None:
         self._twilio_ws = twilio_ws
         self._error = error
+        self._stops_stream = stops_stream
+        self._loop = asyncio.get_running_loop()
         self.updates: list[tuple[str, dict, bool]] = []
 
     def calls(self, call_sid: str) -> SimpleNamespace:
         def update(**kwargs: object) -> None:
             self.updates.append((call_sid, kwargs, self._twilio_ws.closed))
+            if self._stops_stream:
+                # Twilio stops the media stream as soon as it accepts a redirect.
+                self._loop.call_soon_threadsafe(
+                    self._twilio_ws._queue.put_nowait, {"event": "stop"}
+                )
+                time.sleep(0.05)
             if self._error is not None:
                 raise self._error
 
@@ -694,6 +709,22 @@ class TestEscalation:
         channel.tac.trigger_error.assert_awaited_once()
         assert twilio_ws.closed
         channel.tac.trigger_conversation_ended.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_transfer_outcome_is_reported_after_twilio_stops_the_stream(self):
+        """Twilio stops the stream once it accepts the redirect, which ends the call's
+        tasks; the transfer's result must still be logged and reported."""
+        channel, twilio_ws, ces_ws, _ = self.make_call(
+            {"endSession": {"metadata": {"session_escalated": True}}}
+        )
+        channel._twilio_client = FakeTwilioRestClient(
+            twilio_ws, error=RuntimeError("boom"), stops_stream=True
+        )
+
+        with patch("websockets.connect", AsyncMock(return_value=ces_ws)):
+            await asyncio.wait_for(channel.handle_websocket(twilio_ws), timeout=2)
+
+        channel.tac.trigger_error.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_no_transfer_once_the_caller_hung_up(self):

@@ -1,7 +1,10 @@
 """Tests for VoiceS2SChannel and CXAgentStudioFastAPIServer's voice dispatch."""
 
+import asyncio
+import audioop
 import base64
 import json
+import struct
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -10,13 +13,18 @@ from tac.channels.messaging import MessagingChannel
 from tac.channels.websocket_protocol import WebSocketDisconnectError
 from tac.core.logging import get_logger
 from tac.models.voice import TwiMLRequest
+from websockets.exceptions import ConnectionClosedError
+from websockets.frames import Close
 
 from tac_google.connectors.cx_agent_studio.server import CXAgentStudioFastAPIServer
+from tac_google.connectors.cx_agent_studio.voice_s2s import channel as channel_module
 from tac_google.connectors.cx_agent_studio.voice_s2s.channel import (
     VoiceS2SChannel,
     _extract_path_segment,
 )
 from tac_google.connectors.cx_agent_studio.voice_s2s.config import VoiceS2SConfig
+
+CHANNEL_MODULE = "tac_google.connectors.cx_agent_studio.voice_s2s.channel"
 
 
 def make_bare_channel(deployment_id: str | None = None) -> VoiceS2SChannel:
@@ -38,10 +46,25 @@ def make_bare_channel(deployment_id: str | None = None) -> VoiceS2SChannel:
 
 
 class FakeTwilioWebSocket:
-    """Fake WebSocketProtocol driven by a scripted queue of inbound events."""
+    """Fake WebSocketProtocol driven by a scripted queue of inbound events.
 
-    def __init__(self, incoming_events: list[dict]) -> None:
-        self._queue = list(incoming_events)
+    By default it disconnects once the script runs out. With `stay_open` it waits
+    instead, like a live call, and with `echo_marks` it echoes each `mark` it is
+    sent, as Twilio does once the audio queued before it has played.
+    """
+
+    def __init__(
+        self,
+        incoming_events: list[dict],
+        *,
+        stay_open: bool = False,
+        echo_marks: bool = False,
+    ) -> None:
+        self._queue: asyncio.Queue[dict] = asyncio.Queue()
+        for event in incoming_events:
+            self._queue.put_nowait(event)
+        self._stay_open = stay_open
+        self._echo_marks = echo_marks
         self.sent: list[dict] = []
         self.accepted = False
         self.closed = False
@@ -50,22 +73,41 @@ class FakeTwilioWebSocket:
         self.accepted = True
 
     async def receive_json(self) -> dict:
-        if not self._queue:
+        if self._queue.empty() and not self._stay_open:
             raise WebSocketDisconnectError()
-        return self._queue.pop(0)
+        return await self._queue.get()
 
     async def send_text(self, data: str) -> None:
-        self.sent.append(json.loads(data))
+        message = json.loads(data)
+        self.sent.append(message)
+        if self._echo_marks and message.get("event") == "mark":
+            self._queue.put_nowait(
+                {"event": "mark", "streamSid": message["streamSid"], "mark": message["mark"]}
+            )
 
     async def close(self) -> None:
         self.closed = True
 
 
 class FakeCesWebSocket:
-    """Fake CES BidiRunSession websocket: an async-iterable message queue."""
+    """Fake CES BidiRunSession websocket: an async-iterable message queue.
 
-    def __init__(self, incoming_messages: list[dict]) -> None:
+    Once the queue runs out it raises `close_error` if given, else ends iteration
+    (a clean close), unless `stay_open` keeps it waiting.
+    """
+
+    def __init__(
+        self,
+        incoming_messages: list[dict],
+        *,
+        stay_open: bool = False,
+        message_delay_s: float = 0,
+        close_error: Exception | None = None,
+    ) -> None:
         self._queue = list(incoming_messages)
+        self._stay_open = stay_open
+        self._close_error = close_error
+        self._message_delay_s = message_delay_s
         self.sent: list[dict] = []
         self.closed = False
 
@@ -74,7 +116,13 @@ class FakeCesWebSocket:
 
     async def __anext__(self) -> str:
         if not self._queue:
+            if self._stay_open:
+                await asyncio.Event().wait()
+            if self._close_error is not None:
+                raise self._close_error
             raise StopAsyncIteration
+        if self._message_delay_s:
+            await asyncio.sleep(self._message_delay_s)
         return json.dumps(self._queue.pop(0))
 
     async def send(self, data: str) -> None:
@@ -253,7 +301,7 @@ class TestSessionLifecycle:
             patch("websockets.connect", AsyncMock(return_value=ces_ws)),
             patch("tac_google.connectors.cx_agent_studio.voice_s2s.channel.track_event") as track,
         ):
-            await channel.handle_websocket(twilio_ws)
+            await asyncio.wait_for(channel.handle_websocket(twilio_ws), timeout=2)
 
         started, ended = track.call_args_list
         assert started.args == ("Conversation Started", "ACtest")
@@ -279,9 +327,9 @@ class TestHandleWebsocket:
             [
                 {"event": "start", "start": {"callSid": "CA1", "streamSid": "MZ1"}},
                 make_media_event(b"\xff" * 160),  # caller audio (mulaw silence)
-                {"event": "mark", "mark": {"name": "end_of_call"}},
-                {"event": "stop"},
-            ]
+            ],
+            stay_open=True,
+            echo_marks=True,
         )
         ces_ws = FakeCesWebSocket(
             [
@@ -291,7 +339,7 @@ class TestHandleWebsocket:
         )
 
         with patch("websockets.connect", AsyncMock(return_value=ces_ws)):
-            await channel.handle_websocket(twilio_ws)
+            await asyncio.wait_for(channel.handle_websocket(twilio_ws), timeout=2)
 
         assert twilio_ws.accepted
         assert twilio_ws.closed
@@ -337,21 +385,200 @@ class TestHandleWebsocket:
         call still ends instead of hanging forever."""
         channel = make_bare_channel()
         twilio_ws = FakeTwilioWebSocket(
-            [{"event": "start", "start": {"callSid": "CA1", "streamSid": "MZ1"}}]
+            [{"event": "start", "start": {"callSid": "CA1", "streamSid": "MZ1"}}],
+            stay_open=True,
         )
         ces_ws = FakeCesWebSocket([{"endSession": {}}])
 
         with (
             patch("websockets.connect", AsyncMock(return_value=ces_ws)),
-            patch(
-                "tac_google.connectors.cx_agent_studio.voice_s2s.channel._END_OF_CALL_MARK_TIMEOUT_S",
-                0.05,
-            ),
+            patch(f"{CHANNEL_MODULE}._END_OF_CALL_MARK_TIMEOUT_S", 0.05),
         ):
-            await channel.handle_websocket(twilio_ws)
+            await asyncio.wait_for(channel.handle_websocket(twilio_ws), timeout=2)
 
+        assert [m["event"] for m in twilio_ws.sent] == ["mark"]
         assert ces_ws.closed
         assert twilio_ws.closed
+
+    @pytest.mark.asyncio
+    async def test_barge_in_resets_agent_audio_resampler(self):
+        """Audio after a barge-in is resampled from fresh state, so no filter
+        history from the purged audio leaks into the next response."""
+        purged = struct.pack("<487h", *([12000] * 487))
+        after_barge_in = struct.pack("<480h", *range(-240, 240))
+        channel = make_bare_channel()
+        twilio_ws = FakeTwilioWebSocket(
+            [{"event": "start", "start": {"callSid": "CA1", "streamSid": "MZ1"}}],
+            stay_open=True,
+        )
+        ces_ws = FakeCesWebSocket(
+            [
+                make_ces_audio_message(purged),
+                {"interruptionSignal": {}},
+                make_ces_audio_message(after_barge_in),
+            ]
+        )
+
+        with patch("websockets.connect", AsyncMock(return_value=ces_ws)):
+            await asyncio.wait_for(channel.handle_websocket(twilio_ws), timeout=2)
+
+        def to_twilio(audio: bytes, state: object) -> tuple[bytes, object]:
+            resampled, state = audioop.ratecv(audio, 2, 1, 48000, 8000, state)
+            return audioop.lin2ulaw(resampled, 2), state
+
+        _, state_after_purged = to_twilio(purged, None)
+        fresh, _ = to_twilio(after_barge_in, None)
+        carried_over, _ = to_twilio(after_barge_in, state_after_purged)
+        assert fresh != carried_over  # the inputs are ones where state matters
+
+        events = [m["event"] for m in twilio_ws.sent]
+        assert events == ["media", "clear", "media"]
+        assert base64.b64decode(twilio_ws.sent[2]["media"]["payload"]) == fresh
+
+    @pytest.mark.asyncio
+    async def test_nested_endsession_hangs_up_after_playback(self):
+        channel = make_bare_channel()
+        twilio_ws = FakeTwilioWebSocket(
+            [{"event": "start", "start": {"callSid": "CA1", "streamSid": "MZ1"}}],
+            stay_open=True,
+            echo_marks=True,
+        )
+        ces_ws = FakeCesWebSocket([{"sessionOutput": {"endSession": {}}}], stay_open=True)
+
+        with (
+            patch("websockets.connect", AsyncMock(return_value=ces_ws)),
+            patch(f"{CHANNEL_MODULE}._END_SESSION_DRAIN_IDLE_S", 0.05),
+        ):
+            await asyncio.wait_for(channel.handle_websocket(twilio_ws), timeout=2)
+
+        assert [m["event"] for m in twilio_ws.sent] == ["mark"]
+        assert twilio_ws.sent[0]["mark"]["name"] == "end_of_call"
+        assert twilio_ws.closed
+        assert ces_ws.closed
+
+    @pytest.mark.asyncio
+    async def test_audio_after_endsession_plays_before_hangup(self):
+        """CES may send the farewell after endSession; it must reach the caller
+        before the end-of-call mark."""
+        channel = make_bare_channel()
+        twilio_ws = FakeTwilioWebSocket(
+            [{"event": "start", "start": {"callSid": "CA1", "streamSid": "MZ1"}}],
+            stay_open=True,
+            echo_marks=True,
+        )
+        ces_ws = FakeCesWebSocket(
+            [
+                make_ces_audio_message(b"\x00\x00" * 480),
+                {"endSession": {}},
+                make_ces_audio_message(b"\x00\x00" * 480),
+            ],
+            stay_open=True,
+        )
+
+        with (
+            patch("websockets.connect", AsyncMock(return_value=ces_ws)),
+            patch(f"{CHANNEL_MODULE}._END_SESSION_DRAIN_IDLE_S", 0.05),
+        ):
+            await asyncio.wait_for(channel.handle_websocket(twilio_ws), timeout=2)
+
+        assert [m["event"] for m in twilio_ws.sent] == ["media", "media", "mark"]
+        assert twilio_ws.closed
+
+    @pytest.mark.asyncio
+    async def test_endsession_drain_is_capped_when_ces_keeps_sending(self):
+        channel = make_bare_channel()
+        twilio_ws = FakeTwilioWebSocket(
+            [{"event": "start", "start": {"callSid": "CA1", "streamSid": "MZ1"}}],
+            stay_open=True,
+            echo_marks=True,
+        )
+        ces_ws = FakeCesWebSocket(
+            [{"endSession": {}}] + [{"sessionOutput": {}}] * 10_000, message_delay_s=0.01
+        )
+
+        with (
+            patch("websockets.connect", AsyncMock(return_value=ces_ws)),
+            patch(f"{CHANNEL_MODULE}._END_SESSION_DRAIN_IDLE_S", 0.05),
+            patch(f"{CHANNEL_MODULE}._END_SESSION_DRAIN_MAX_S", 0.2),
+        ):
+            await asyncio.wait_for(channel.handle_websocket(twilio_ws), timeout=2)
+
+        assert [m["event"] for m in twilio_ws.sent] == ["mark"]
+        assert twilio_ws.closed
+
+    @pytest.mark.asyncio
+    async def test_interruption_after_endsession_is_ignored(self):
+        """Once the call is ending, a barge-in must not cut off the farewell."""
+        channel = make_bare_channel()
+        twilio_ws = FakeTwilioWebSocket(
+            [{"event": "start", "start": {"callSid": "CA1", "streamSid": "MZ1"}}],
+            stay_open=True,
+            echo_marks=True,
+        )
+        ces_ws = FakeCesWebSocket(
+            [
+                {"endSession": {}},
+                {"interruptionSignal": {}},
+                make_ces_audio_message(b"\x00\x00" * 480),
+            ],
+            stay_open=True,
+        )
+
+        with (
+            patch("websockets.connect", AsyncMock(return_value=ces_ws)),
+            patch(f"{CHANNEL_MODULE}._END_SESSION_DRAIN_IDLE_S", 0.05),
+        ):
+            await asyncio.wait_for(channel.handle_websocket(twilio_ws), timeout=2)
+
+        assert [m["event"] for m in twilio_ws.sent] == ["media", "mark"]
+
+    @pytest.mark.asyncio
+    async def test_ces_closing_abnormally_after_endsession_still_plays_farewell(self):
+        channel = make_bare_channel()
+        twilio_ws = FakeTwilioWebSocket(
+            [{"event": "start", "start": {"callSid": "CA1", "streamSid": "MZ1"}}],
+            stay_open=True,
+            echo_marks=True,
+        )
+        ces_ws = FakeCesWebSocket(
+            [{"endSession": {}}, make_ces_audio_message(b"\x00\x00" * 480)],
+            close_error=ConnectionClosedError(Close(1011, "internal error"), None),
+        )
+
+        with patch("websockets.connect", AsyncMock(return_value=ces_ws)):
+            await asyncio.wait_for(channel.handle_websocket(twilio_ws), timeout=2)
+
+        assert [m["event"] for m in twilio_ws.sent] == ["media", "mark"]
+        assert twilio_ws.closed
+
+    @pytest.mark.asyncio
+    async def test_caller_audio_is_not_forwarded_after_endsession(self):
+        """CES may close its socket after endSession, so sending caller audio to it
+        could fail the call before the farewell plays."""
+        channel = make_bare_channel()
+        twilio_ws = FakeTwilioWebSocket(
+            [{"event": "start", "start": {"callSid": "CA1", "streamSid": "MZ1"}}],
+            stay_open=True,
+            echo_marks=True,
+        )
+
+        class CesThatHearsCallerAfterEnding(FakeCesWebSocket):
+            async def __anext__(self) -> str:
+                message = await super().__anext__()
+                if "endSession" in json.loads(message):
+                    twilio_ws._queue.put_nowait(make_media_event(b"\xff" * 160))
+                return message
+
+        ces_ws = CesThatHearsCallerAfterEnding([{"endSession": {}}])
+
+        with patch("websockets.connect", AsyncMock(return_value=ces_ws)):
+            await asyncio.wait_for(channel.handle_websocket(twilio_ws), timeout=2)
+
+        assert not [m for m in ces_ws.sent if "audio" in m.get("realtimeInput", {})]
+        assert [m["event"] for m in twilio_ws.sent] == ["mark"]
+
+    def test_end_of_call_mark_timeout_covers_a_long_farewell(self):
+        assert channel_module._END_OF_CALL_MARK_TIMEOUT_S == 15
 
     @pytest.mark.asyncio
     async def test_twilio_disconnect_before_start_cleans_up_without_conversation(self):

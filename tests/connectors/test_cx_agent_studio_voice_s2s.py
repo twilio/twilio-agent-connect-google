@@ -38,9 +38,11 @@ def make_bare_channel(deployment_id: str | None = None) -> VoiceS2SChannel:
     channel._conversations = {}
     channel.logger = get_logger(VoiceS2SChannel.__module__)
     channel.tac = SimpleNamespace(
-        config=SimpleNamespace(account_sid="ACtest"),
+        config=SimpleNamespace(account_sid="ACtest", studio_handoff_flow_sid=None),
         trigger_conversation_ended=AsyncMock(),
+        trigger_error=AsyncMock(),
     )
+    channel._twilio_client = None
     channel._get_access_token = AsyncMock(return_value="test-token")  # type: ignore[method-assign]
     return channel
 
@@ -590,6 +592,126 @@ class TestHandleWebsocket:
         assert twilio_ws.accepted
         assert twilio_ws.closed
         channel.tac.trigger_conversation_ended.assert_not_awaited()
+
+
+class FakeTwilioRestClient:
+    """Records `calls(sid).update(...)` and whether the media stream was still open."""
+
+    def __init__(self, twilio_ws: FakeTwilioWebSocket, error: Exception | None = None) -> None:
+        self._twilio_ws = twilio_ws
+        self._error = error
+        self.updates: list[tuple[str, dict, bool]] = []
+
+    def calls(self, call_sid: str) -> SimpleNamespace:
+        def update(**kwargs: object) -> None:
+            self.updates.append((call_sid, kwargs, self._twilio_ws.closed))
+            if self._error is not None:
+                raise self._error
+
+        return SimpleNamespace(update=update)
+
+
+class TestEscalation:
+    """`endSession` with `metadata.session_escalated` transfers the caller to the
+    Studio handoff flow instead of hanging up."""
+
+    STUDIO_URL = "https://webhooks.twilio.com/v1/Accounts/ACtest/Flows/FWtest?Trigger=incomingCall"
+
+    def make_call(
+        self, end_session_message: dict, *, flow_sid: str | None = "FWtest"
+    ) -> tuple[VoiceS2SChannel, FakeTwilioWebSocket, FakeCesWebSocket, FakeTwilioRestClient]:
+        channel = make_bare_channel()
+        channel.tac.config.studio_handoff_flow_sid = flow_sid
+        twilio_ws = FakeTwilioWebSocket(
+            [{"event": "start", "start": {"callSid": "CA1", "streamSid": "MZ1"}}],
+            stay_open=True,
+            echo_marks=True,
+        )
+        ces_ws = FakeCesWebSocket([end_session_message, make_ces_audio_message(b"\x00\x00" * 480)])
+        rest_client = FakeTwilioRestClient(twilio_ws)
+        channel._twilio_client = rest_client
+        return channel, twilio_ws, ces_ws, rest_client
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "end_session_message",
+        [
+            {"endSession": {"metadata": {"session_escalated": True}}},
+            {"sessionOutput": {"endSession": {"metadata": {"session_escalated": True}}}},
+        ],
+    )
+    async def test_transfers_to_studio_after_the_prompt_plays(self, end_session_message):
+        channel, twilio_ws, ces_ws, rest_client = self.make_call(end_session_message)
+
+        with patch("websockets.connect", AsyncMock(return_value=ces_ws)):
+            await asyncio.wait_for(channel.handle_websocket(twilio_ws), timeout=2)
+
+        # The escalation prompt played and Twilio confirmed it before the transfer.
+        assert [m["event"] for m in twilio_ws.sent] == ["media", "mark"]
+        # Transferred while the stream was still open: closing it first hangs up.
+        assert rest_client.updates == [("CA1", {"url": self.STUDIO_URL, "method": "POST"}, False)]
+        assert twilio_ws.closed
+        assert ces_ws.closed
+
+    @pytest.mark.asyncio
+    async def test_plain_end_session_hangs_up_without_transfer(self):
+        channel, twilio_ws, ces_ws, rest_client = self.make_call(
+            {"endSession": {"metadata": {"session_escalated": False}}}
+        )
+
+        with patch("websockets.connect", AsyncMock(return_value=ces_ws)):
+            await asyncio.wait_for(channel.handle_websocket(twilio_ws), timeout=2)
+
+        assert rest_client.updates == []
+        assert twilio_ws.closed
+
+    @pytest.mark.asyncio
+    async def test_without_a_handoff_flow_reports_the_error_and_hangs_up(self):
+        channel, twilio_ws, ces_ws, rest_client = self.make_call(
+            {"endSession": {"metadata": {"session_escalated": True}}}, flow_sid=None
+        )
+
+        with patch("websockets.connect", AsyncMock(return_value=ces_ws)):
+            await asyncio.wait_for(channel.handle_websocket(twilio_ws), timeout=2)
+
+        assert rest_client.updates == []
+        channel.tac.trigger_error.assert_awaited_once()
+        error, context = channel.tac.trigger_error.await_args.args
+        assert "TWILIO_STUDIO_HANDOFF_FLOW_SID" in str(error)
+        assert context["call_sid"] == "CA1"
+        assert twilio_ws.closed
+
+    @pytest.mark.asyncio
+    async def test_failed_transfer_reports_the_error_and_hangs_up(self):
+        channel, twilio_ws, ces_ws, _ = self.make_call(
+            {"endSession": {"metadata": {"session_escalated": True}}}
+        )
+        channel._twilio_client = FakeTwilioRestClient(twilio_ws, error=RuntimeError("boom"))
+
+        with patch("websockets.connect", AsyncMock(return_value=ces_ws)):
+            await asyncio.wait_for(channel.handle_websocket(twilio_ws), timeout=2)
+
+        channel.tac.trigger_error.assert_awaited_once()
+        assert twilio_ws.closed
+        channel.tac.trigger_conversation_ended.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_no_transfer_once_the_caller_hung_up(self):
+        channel, _, ces_ws, _ = self.make_call(
+            {"endSession": {"metadata": {"session_escalated": True}}}
+        )
+        twilio_ws = FakeTwilioWebSocket(
+            [{"event": "start", "start": {"callSid": "CA1", "streamSid": "MZ1"}}]
+        )
+        rest_client = FakeTwilioRestClient(twilio_ws)
+        channel._twilio_client = rest_client
+        ces_ws._message_delay_s = 0.05  # the caller hangs up before CES escalates
+
+        with patch("websockets.connect", AsyncMock(return_value=ces_ws)):
+            await asyncio.wait_for(channel.handle_websocket(twilio_ws), timeout=2)
+
+        assert rest_client.updates == []
+        channel.tac.trigger_error.assert_not_awaited()
 
 
 class TestCXAgentStudioFastAPIServerVoiceDispatch:

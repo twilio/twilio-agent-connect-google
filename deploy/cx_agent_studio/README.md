@@ -222,6 +222,11 @@ Speech-to-speech answers a call with `<Reject/>` when the dialed number isn't in
 `TWILIO_PHONE_NUMBER` / `TWILIO_PHONE_NUMBERS`, so list every number whose voice
 webhook points at the server.
 
+When a speech-to-speech agent escalates (its `end_session` tool runs with
+`session_escalated`), the call is transferred to the Studio flow in
+`TWILIO_STUDIO_HANDOFF_FLOW_SID`, for example one that routes to Flex. Set it in
+`.env` to enable live-agent transfer; without it, an escalated call hangs up.
+
 ### 6. Deploy
 
 ```bash

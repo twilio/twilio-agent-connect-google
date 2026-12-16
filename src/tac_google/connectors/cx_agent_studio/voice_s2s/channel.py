@@ -75,6 +75,9 @@ _END_OF_CALL_MARK_TIMEOUT_S = 15
 # bounds the hangup if CES never goes quiet.
 _END_SESSION_DRAIN_IDLE_S = 1.0
 _END_SESSION_DRAIN_MAX_S = 10.0
+# The transfer runs before the call's cleanup, which a stalled request would hold
+# up indefinitely: the Twilio SDK sets no timeout by default.
+_TWILIO_REST_TIMEOUT_S = 10.0
 
 # SIP and Twilio Client calls address the agent with a URI, not a phone number,
 # so the configured phone numbers can't vouch for them either way.
@@ -288,12 +291,14 @@ class VoiceS2SChannel(BaseChannel):
 
     def _get_twilio_client(self) -> Client:
         if self._twilio_client is None:
+            from twilio.http.http_client import TwilioHttpClient
             from twilio.rest import Client
 
             self._twilio_client = Client(
                 self.tac.config.api_key,
                 self.tac.config.api_secret,
                 self.tac.config.account_sid,
+                http_client=TwilioHttpClient(timeout=_TWILIO_REST_TIMEOUT_S),
             )
         return self._twilio_client
 

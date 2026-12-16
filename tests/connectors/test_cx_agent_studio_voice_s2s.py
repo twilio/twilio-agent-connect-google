@@ -727,7 +727,7 @@ class TestEscalation:
         channel.tac.trigger_error.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_no_transfer_once_the_caller_hung_up(self):
+    async def test_no_transfer_when_the_caller_hangs_up_before_ces_escalates(self):
         channel, _, ces_ws, _ = self.make_call(
             {"endSession": {"metadata": {"session_escalated": True}}}
         )
@@ -736,13 +736,63 @@ class TestEscalation:
         )
         rest_client = FakeTwilioRestClient(twilio_ws)
         channel._twilio_client = rest_client
-        ces_ws._message_delay_s = 0.05  # the caller hangs up before CES escalates
+        ces_ws._message_delay_s = 0.05
 
         with patch("websockets.connect", AsyncMock(return_value=ces_ws)):
             await asyncio.wait_for(channel.handle_websocket(twilio_ws), timeout=2)
 
         assert rest_client.updates == []
         channel.tac.trigger_error.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("mark_played", [False, True], ids=["mid-playback", "as-it-ends"])
+    async def test_no_transfer_when_the_caller_hangs_up_during_the_prompt(self, mark_played):
+        """The caller hangs up after CES escalated, while the prompt is playing."""
+        channel, _, ces_ws, _ = self.make_call(
+            {"endSession": {"metadata": {"session_escalated": True}}}
+        )
+        twilio_ws = _HangUpOnMarkWebSocket(
+            [{"event": "start", "start": {"callSid": "CA1", "streamSid": "MZ1"}}],
+            mark_played=mark_played,
+        )
+        rest_client = FakeTwilioRestClient(twilio_ws)
+        channel._twilio_client = rest_client
+
+        with patch("websockets.connect", AsyncMock(return_value=ces_ws)):
+            await asyncio.wait_for(channel.handle_websocket(twilio_ws), timeout=2)
+
+        assert [m["event"] for m in twilio_ws.sent] == ["media", "mark"]
+        assert rest_client.updates == []
+
+
+class TestTwilioRestClient:
+    def test_rest_requests_have_a_timeout(self):
+        channel = make_bare_channel()
+        channel.tac.config.api_key = "SKtest"
+        channel.tac.config.api_secret = "secret"
+
+        client = channel._get_twilio_client()
+
+        assert client.http_client.timeout is not None
+        assert 0 < client.http_client.timeout <= 10
+
+
+class _HangUpOnMarkWebSocket(FakeTwilioWebSocket):
+    """Sends `stop` once the end-of-call mark is sent, optionally right after echoing it."""
+
+    def __init__(self, incoming_events: list[dict], *, mark_played: bool) -> None:
+        super().__init__(incoming_events, stay_open=True)
+        self._mark_played = mark_played
+
+    async def send_text(self, data: str) -> None:
+        await super().send_text(data)
+        message = json.loads(data)
+        if message.get("event") == "mark":
+            if self._mark_played:
+                self._queue.put_nowait(
+                    {"event": "mark", "streamSid": message["streamSid"], "mark": message["mark"]}
+                )
+            self._queue.put_nowait({"event": "stop"})
 
 
 class TestCXAgentStudioFastAPIServerVoiceDispatch:

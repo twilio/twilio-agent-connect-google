@@ -837,6 +837,7 @@ class TestCXAgentStudioFastAPIServerVoiceDispatch:
 
         def fake_super_init(self, *, tac, voice_channel, messaging_channels, config, app):
             captured["messaging_channels"] = messaging_channels
+            self.app = Mock()
 
         monkeypatch.setattr("tac.server.fastapi_server.TACFastAPIServer.__init__", fake_super_init)
         real_channel = Mock(spec=MessagingChannel)
@@ -849,6 +850,7 @@ class TestCXAgentStudioFastAPIServerVoiceDispatch:
 
         def fake_super_init(self, *, tac, voice_channel, messaging_channels, config, app):
             captured["messaging_channels"] = messaging_channels
+            self.app = Mock()
 
         monkeypatch.setattr("tac.server.fastapi_server.TACFastAPIServer.__init__", fake_super_init)
         CXAgentStudioFastAPIServer(tac=Mock(), messaging_channels=None)

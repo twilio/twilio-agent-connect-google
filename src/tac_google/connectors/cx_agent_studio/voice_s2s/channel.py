@@ -16,6 +16,10 @@ Dialed number: a call whose dialed number (`To`) is not one of the configured
 numbers (`TWILIO_PHONE_NUMBER` or `TWILIO_PHONE_NUMBERS`) is answered with
 `<Reject/>`. SIP (`sip:`) and Twilio Client (`client:`) calls are not checked. The
 session carries no agent number.
+
+Escalation: when the agent ends the session with `session_escalated`, the call is
+transferred to the Studio flow in `TWILIO_STUDIO_HANDOFF_FLOW_SID` (the same flow
+TAC's voice handoff uses). Without it, the call hangs up and `TAC.on_error` is told.
 """
 
 from __future__ import annotations
@@ -25,7 +29,7 @@ import audioop
 import base64
 import json
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import google.auth
 from google.auth.transport.requests import Request as GoogleAuthRequest
@@ -36,11 +40,15 @@ from tac.core.logging import get_logger
 from tac.core.tac import TAC
 from tac.models.session import ConversationSession
 from tac.models.voice import TwiMLRequest
+from tac.tools.handoff import studio_voice_handoff_url
 from tac.utils.redaction import mask_phone
 from twilio.twiml.voice_response import VoiceResponse
 
 from tac_google.connectors._errors import describe_error
 from tac_google.connectors.cx_agent_studio.voice_s2s.config import VoiceS2SConfig
+
+if TYPE_CHECKING:
+    from twilio.rest import Client
 
 logger = get_logger(__name__)
 
@@ -67,6 +75,9 @@ _END_OF_CALL_MARK_TIMEOUT_S = 15
 # bounds the hangup if CES never goes quiet.
 _END_SESSION_DRAIN_IDLE_S = 1.0
 _END_SESSION_DRAIN_MAX_S = 10.0
+# The transfer runs before the call's cleanup, which a stalled request would hold
+# up indefinitely: the Twilio SDK sets no timeout by default.
+_TWILIO_REST_TIMEOUT_S = 10.0
 
 # SIP and Twilio Client calls address the agent with a URI, not a phone number,
 # so the configured phone numbers can't vouch for them either way.
@@ -77,6 +88,13 @@ def _is_unconfigured_dialed_number(dialed: str | None, phone_numbers: list[str])
     if not dialed or dialed.lower().startswith(_NON_PHONE_ADDRESS_PREFIXES):
         return False
     return dialed not in phone_numbers
+
+
+def _is_escalation(end_session: Any) -> bool:
+    if not isinstance(end_session, dict):
+        return False
+    metadata = end_session.get("metadata")
+    return isinstance(metadata, dict) and metadata.get("session_escalated") is True
 
 
 def _extract_path_segment(resource_name: str, segment: str) -> str | None:
@@ -121,6 +139,7 @@ class VoiceS2SChannel(BaseChannel):
         # storage in the SDK (only VoiceChannel keeps it), and S2S has no
         # Conversation Orchestrator behind it to report the lifecycle for us.
         self._conversations: dict[str, ConversationSession] = {}
+        self._twilio_client: Client | None = None
 
         if isinstance(config, dict):
             config = VoiceS2SConfig(**config)
@@ -270,6 +289,52 @@ class VoiceS2SChannel(BaseChannel):
         response.reject()
         return str(response)
 
+    def _get_twilio_client(self) -> Client:
+        if self._twilio_client is None:
+            from twilio.http.http_client import TwilioHttpClient
+            from twilio.rest import Client
+
+            self._twilio_client = Client(
+                self.tac.config.api_key,
+                self.tac.config.api_secret,
+                self.tac.config.account_sid,
+                http_client=TwilioHttpClient(timeout=_TWILIO_REST_TIMEOUT_S),
+            )
+        return self._twilio_client
+
+    async def _transfer_to_handoff_flow(self, call_sid: str) -> None:
+        """Redirect a live call to the Studio handoff flow.
+
+        Must run while the media stream is still open: once it closes, Twilio runs
+        the TwiML after `<Connect>`, and there is none, so the caller is hung up.
+        """
+        flow_sid = self.tac.config.studio_handoff_flow_sid
+        if not flow_sid:
+            reason = (
+                "CES escalated the call but TWILIO_STUDIO_HANDOFF_FLOW_SID is not set, "
+                "so the call was hung up instead of transferred"
+            )
+            logger.error(reason, call_sid=call_sid)
+            await self.tac.trigger_error(
+                RuntimeError(reason), {"call_sid": call_sid, "channel": "VOICE"}
+            )
+            return
+
+        url = studio_voice_handoff_url(self.tac.config.account_sid, flow_sid)
+        try:
+            await asyncio.to_thread(
+                self._get_twilio_client().calls(call_sid).update, url=url, method="POST"
+            )
+        except Exception as e:
+            logger.error(
+                "Failed to transfer the escalated call to the Studio handoff flow",
+                call_sid=call_sid,
+                error=describe_error(e),
+            )
+            await self.tac.trigger_error(e, {"call_sid": call_sid, "channel": "VOICE"})
+            return
+        logger.info("Transferred the escalated call to the Studio handoff flow", call_sid=call_sid)
+
     def _config_message(self, session: str) -> dict[str, Any]:
         config: dict[str, Any] = {
             "session": session,
@@ -318,6 +383,9 @@ class VoiceS2SChannel(BaseChannel):
           audio CES still sends is played, then the call hangs up once Twilio
           confirms playback finished (up to 15 s). Interruptions are ignored
           from then on.
+        - **Escalation**: if `endSession.metadata.session_escalated` is true, the
+          same playback wait runs, then the call is transferred to the Studio
+          handoff flow before the stream closes.
         """
         await websocket.accept()
         logger.debug("Media stream WebSocket accepted")
@@ -331,6 +399,7 @@ class VoiceS2SChannel(BaseChannel):
         ces_ending = asyncio.Event()
         twilio_ended = asyncio.Event()
         playback_flushed = asyncio.Event()
+        transfer_task: asyncio.Task[None] | None = None
 
         async def forward_twilio_to_ces() -> None:
             nonlocal conv_id, stream_sid, ces_ws, twilio_to_ces_state
@@ -421,13 +490,14 @@ class VoiceS2SChannel(BaseChannel):
                     logger.debug("Ignoring media stream event", event=event)
 
         async def forward_ces_to_twilio() -> None:
-            nonlocal ces_to_twilio_state
+            nonlocal ces_to_twilio_state, transfer_task
             await ces_ready.wait()
             from websockets.exceptions import ConnectionClosed
 
             loop = asyncio.get_running_loop()
             messages = aiter(ces_ws)
             drain_deadline: float | None = None
+            escalated = False
             while True:
                 # On Python < 3.12, wait_for can swallow the cancel sent once Twilio's side ends.
                 if twilio_ended.is_set():
@@ -454,7 +524,14 @@ class VoiceS2SChannel(BaseChannel):
 
                 if "endSession" in data or "endSession" in session_output:
                     if drain_deadline is None:
-                        logger.info("CES ended the S2S session", conversation_id=conv_id)
+                        escalated = _is_escalation(
+                            data.get("endSession", session_output.get("endSession"))
+                        )
+                        logger.info(
+                            "CES ended the S2S session",
+                            conversation_id=conv_id,
+                            session_escalated=escalated,
+                        )
                         drain_deadline = loop.time() + _END_SESSION_DRAIN_MAX_S
                         ces_ending.set()
                     continue
@@ -514,6 +591,12 @@ class VoiceS2SChannel(BaseChannel):
                         conversation_id=conv_id,
                     )
 
+            if escalated and conv_id and not twilio_ended.is_set():
+                # Twilio stops the stream as soon as it accepts the redirect, which
+                # cancels this task; shielding lets the outcome still be reported.
+                transfer_task = asyncio.create_task(self._transfer_to_handoff_flow(conv_id))
+                await asyncio.shield(transfer_task)
+
         try:
             twilio_task = asyncio.create_task(forward_twilio_to_ces())
             twilio_task.add_done_callback(lambda _: twilio_ended.set())
@@ -535,6 +618,8 @@ class VoiceS2SChannel(BaseChannel):
         except WebSocketDisconnectError:
             logger.info("Media stream WebSocket disconnected", conversation_id=conv_id)
         finally:
+            if transfer_task is not None:
+                await transfer_task
             if ces_ws is not None:
                 await ces_ws.close()
             try:

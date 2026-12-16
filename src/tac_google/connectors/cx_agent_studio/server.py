@@ -6,11 +6,24 @@
 either type and dispatches on `isinstance`: a `VoiceChannel` goes to
 `TACFastAPIServer` as usual; a `VoiceS2SChannel` gets its own routes
 registered here instead.
+
+It also adds `/healthz` and `/readyz`, and a `start()` that drains live calls
+on SIGTERM instead of letting uvicorn close them straight away.
 """
 
 from __future__ import annotations
 
+import asyncio
+import logging
+import signal
+import time
+from types import FrameType
+from typing import Any
+
+import uvicorn
 from fastapi import Depends, FastAPI, Request, Response, WebSocket
+from fastapi.responses import JSONResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
 from tac.channels.messaging import MessagingChannel
 from tac.channels.voice import VoiceChannel
 from tac.core.tac import TAC
@@ -24,6 +37,16 @@ from tac.server import (
 from tac.server.fastapi_server import TACFastAPIServer
 
 from tac_google.connectors.cx_agent_studio.voice_s2s.channel import VoiceS2SChannel
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_DRAIN_TIMEOUT = 9.0
+"""Seconds `start()` waits for live calls after SIGTERM. Cloud Run sends SIGKILL
+10 s after SIGTERM, which leaves about 1 s for uvicorn's own shutdown."""
+
+# "Try again later". Sent before the handshake completes, so uvicorn answers the
+# client with HTTP 403.
+_WS_CLOSE_TRY_AGAIN_LATER = 1013
 
 
 class CXAgentStudioFastAPIServer(TACFastAPIServer):
@@ -39,6 +62,21 @@ class CXAgentStudioFastAPIServer(TACFastAPIServer):
         config: `TACServerConfig`, same as `TACFastAPIServer`.
         app: Existing `FastAPI` app to register routes onto, same as
             `TACFastAPIServer`.
+        drain_timeout: Seconds to wait for live calls to end after SIGTERM
+            before uvicorn shuts down and closes them. Defaults to 9, to fit
+            inside Cloud Run's fixed 10 s between SIGTERM and SIGKILL.
+
+    Health checks:
+
+    - `GET /healthz` returns 200 while the process is up.
+    - `GET /readyz` returns 200 while serving, and 503 once the server is
+      draining.
+
+    Shutdown: `start()` handles SIGTERM itself. It marks the server as draining,
+    refuses new WebSockets on every route (the handshake fails with HTTP 403),
+    keeps serving HTTP so webhooks for live calls still land, and waits up to
+    `drain_timeout` for open WebSockets to close before uvicorn shuts down. A second SIGTERM, or
+    SIGINT, shuts down at once.
     """
 
     def __init__(
@@ -48,7 +86,14 @@ class CXAgentStudioFastAPIServer(TACFastAPIServer):
         messaging_channels: list[MessagingChannel] | None = None,
         config: TACServerConfig | None = None,
         app: FastAPI | None = None,
+        drain_timeout: float = DEFAULT_DRAIN_TIMEOUT,
     ) -> None:
+        if drain_timeout < 0:
+            raise ValueError(f"drain_timeout must not be negative, got {drain_timeout}.")
+        self.drain_timeout = drain_timeout
+        self._draining = False
+        self._active_websockets = 0
+
         self.voice_s2s_channel: VoiceS2SChannel | None = None
         crelay_voice_channel: VoiceChannel | None = None
 
@@ -79,8 +124,69 @@ class CXAgentStudioFastAPIServer(TACFastAPIServer):
             app=app,
         )
 
+    @property
+    def draining(self) -> bool:
+        """Whether the server has started draining and refuses new WebSockets."""
+        return self._draining
+
+    @property
+    def active_websockets(self) -> int:
+        """Number of WebSocket connections currently open, on any route."""
+        return self._active_websockets
+
+    async def drain(self) -> None:
+        """Stop taking WebSockets, then wait for open ones to close.
+
+        Returns once no WebSocket is open, or after `drain_timeout` seconds,
+        whichever comes first. HTTP routes keep serving throughout.
+        """
+        self._draining = True
+        deadline = time.monotonic() + self.drain_timeout
+        if self._active_websockets:
+            logger.info(
+                "Draining: waiting up to %.1f s for %d open WebSocket(s)",
+                self.drain_timeout,
+                self._active_websockets,
+            )
+        while self._active_websockets and time.monotonic() < deadline:
+            await asyncio.sleep(0.05)
+        if self._active_websockets:
+            logger.warning(
+                "Drain timed out with %d WebSocket(s) still open; they will be closed",
+                self._active_websockets,
+            )
+
+    def start(self) -> None:
+        """Start uvicorn serving `self.app`, draining live calls on SIGTERM."""
+        logger.info(f"Starting TAC FastAPI Server on {self.config.host}:{self.config.port}")
+        self._build_uvicorn_server().run()
+
+    def _build_uvicorn_server(self) -> _DrainingUvicornServer:
+        config = uvicorn.Config(
+            self.app,
+            host=self.config.host,
+            port=self.config.port,
+            log_level="info",
+            access_log=False,
+        )
+        return _DrainingUvicornServer(config, self)
+
     def _register_routes(self, app: FastAPI) -> None:
         super()._register_routes(app)
+        app.add_middleware(_WebSocketGate, server=self)
+
+        @app.get("/healthz")
+        async def healthz() -> JSONResponse:
+            """Liveness: the process is up."""
+            return JSONResponse({"status": "ok"})
+
+        @app.get("/readyz")
+        async def readyz() -> JSONResponse:
+            """Readiness: 503 once the server is draining."""
+            if self._draining:
+                return JSONResponse({"status": "draining"}, status_code=503)
+            return JSONResponse({"status": "ok"})
+
         if self.voice_s2s_channel is None:
             return
 
@@ -100,3 +206,61 @@ class CXAgentStudioFastAPIServer(TACFastAPIServer):
         async def s2s_media_stream(websocket: WebSocket, _: None = Depends(ws_sig)) -> None:
             """Bridge the call's Twilio Media Streams connection to CES BidiRunSession."""
             await vc.handle_websocket(FastAPIWebSocketAdapter(websocket))
+
+
+class _WebSocketGate:
+    """ASGI middleware that counts open WebSockets and refuses new ones while draining."""
+
+    def __init__(self, app: ASGIApp, server: CXAgentStudioFastAPIServer) -> None:
+        self.app = app
+        self.server = server
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "websocket":
+            await self.app(scope, receive, send)
+            return
+        if self.server._draining:
+            await receive()
+            await send({"type": "websocket.close", "code": _WS_CLOSE_TRY_AGAIN_LATER})
+            return
+        self.server._active_websockets += 1
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            self.server._active_websockets -= 1
+
+
+class _DrainingUvicornServer(uvicorn.Server):
+    """uvicorn server that drains `CXAgentStudioFastAPIServer` before exiting on SIGTERM.
+
+    Stock uvicorn closes every WebSocket with code 1012 within a fraction of a
+    second of SIGTERM, which drops live calls.
+    """
+
+    def __init__(self, config: uvicorn.Config, server: CXAgentStudioFastAPIServer) -> None:
+        super().__init__(config)
+        self._tac_server = server
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._drain_task: asyncio.Task[None] | None = None
+
+    async def serve(self, sockets: Any = None) -> None:
+        self._loop = asyncio.get_running_loop()
+        await super().serve(sockets)
+
+    def handle_exit(self, sig: int, frame: FrameType | None) -> None:
+        if sig != signal.SIGTERM or self._drain_task is not None or self._loop is None:
+            super().handle_exit(sig, frame)
+            return
+        # Signal handlers run between bytecodes on the loop's thread, so hand off
+        # to the loop rather than create the task here.
+        self._loop.call_soon_threadsafe(self._start_drain, sig)
+
+    def _start_drain(self, sig: int) -> None:
+        if self._drain_task is None:
+            self._drain_task = asyncio.ensure_future(self._drain_then_exit(sig))
+
+    async def _drain_then_exit(self, sig: int) -> None:
+        try:
+            await self._tac_server.drain()
+        finally:
+            super().handle_exit(sig, None)

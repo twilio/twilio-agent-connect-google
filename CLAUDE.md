@@ -55,7 +55,7 @@ src/tac_google/
     │   └── studio_connector.py          # StudioAgentEngineConnector
     ├── cx_agent_studio/                 # Agents built in CX Agent Studio (Customer Engagement Suite)
     │   ├── connector.py                 # CXAgentStudioConnector
-    │   ├── server.py                    # CXAgentStudioFastAPIServer (adds S2S voice routes)
+    │   ├── server.py                    # CXAgentStudioFastAPIServer (S2S voice routes, health checks, SIGTERM drain)
     │   └── voice_s2s/
     │       ├── channel.py               # VoiceS2SChannel (native speech-to-speech over BidiRunSession)
     │       └── config.py                # VoiceS2SConfig
@@ -120,9 +120,11 @@ Connectors combine agent runtime integration with channel management. Each one:
 
 **CXAgentStudioFastAPIServer**: `TACFastAPIServer` plus the TwiML and WebSocket routes for S2S voice. Pass it a `VoiceChannel`, a `VoiceS2SChannel`, or `None`. Every other connector uses `tac.server.TACFastAPIServer` directly.
 
+It also adds `/healthz` (always 200) and `/readyz` (503 while draining), and its `start()` drains on SIGTERM: an ASGI middleware (`_WebSocketGate`) refuses new WebSockets on every route, HTTP keeps serving, and the server waits up to `drain_timeout` (default 9 s) for open WebSockets before uvicorn shuts down. The default fits Cloud Run's fixed 10 s between SIGTERM and SIGKILL. Stock uvicorn closes every WebSocket with code 1012 within about 0.1 s of SIGTERM, which is why `start()` runs its own `uvicorn.Server` subclass. SIGINT or a second SIGTERM shuts down at once.
+
 ### Running multiple instances
 
-Voice is pinned to one instance per call (its WebSocket), so per-call state can stay in process. Messaging turns can land on any instance, so a connector must not rely on in-process state between turns.
+Voice is pinned to one instance per call (its WebSocket), so per-call state can stay in process. Messaging turns can land on any instance, so a connector must not rely on in-process state between turns. The CX Agent Studio Cloud Run deploy scales between `MIN_INSTANCES` (default 1) and `MAX_INSTANCES` (default 10).
 
 The one piece of cross-turn state is which memory text was already injected on voice (the agent replays history, so injecting it again duplicates it). `_injected_memory.py` keeps it in a local `tac.utils.expiring_dict.ExpiringDict` (24 h TTL, 10,000 entries), which is safe because voice is pinned to one instance. Messaging never touches it: memory is tagged every turn, as in the AWS and Microsoft connectors. The tradeoff is that unchanged memory accumulates in the replayed session history, which is accepted, as in those connectors. Messaging channels should use `memory_mode="always"`, since `"once"` is deprecated there and runs as `"always"` anyway.
 

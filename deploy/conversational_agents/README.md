@@ -115,6 +115,16 @@ Or run the steps individually: `make deploy-secret` / `make deploy-server`.
 - Conversation Orchestrator status callback → `https://<service-url>/webhook`
 - Voice "A call comes in" → `https://<service-url>/twiml`
 
+### Scaling
+
+The service runs between `MIN_INSTANCES` (default 1) and `MAX_INSTANCES`
+(default 10) instances; set either in `.env` and re-run the deploy. Running
+several instances is safe: a call stays on the instance its WebSocket reached,
+and the agent keeps conversation history by session id.
+
+When Cloud Run stops an instance (for example while rolling out a new
+revision), calls still open on it are cut off.
+
 ## Twilio Configuration
 
 - **Voice** (Phone Number → "A call comes in"): the `/twiml` URL, POST.

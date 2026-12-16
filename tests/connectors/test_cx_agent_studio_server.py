@@ -263,6 +263,20 @@ class TestSignals:
         call.release.set()
         await asyncio.wait_for(call.task, 1)
 
+    @pytest.mark.asyncio
+    async def test_back_to_back_sigterms_exit_at_once(self):
+        server = _make_server(drain_timeout=5)
+        call = _HeldWebSocket(server, "/hold")
+        await asyncio.wait_for(call.accepted.wait(), 1)
+        uv, serving = await self._serving(server)
+
+        uv.handle_exit(signal.SIGTERM, None)
+        uv.handle_exit(signal.SIGTERM, None)
+        await asyncio.wait_for(serving, 1)
+
+        call.release.set()
+        await asyncio.wait_for(call.task, 1)
+
     def test_uvicorn_server_uses_the_configured_host_and_port(self, server):
         uv = server._build_uvicorn_server()
         assert uv.config.host == server.config.host

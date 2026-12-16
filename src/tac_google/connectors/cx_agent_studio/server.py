@@ -75,8 +75,8 @@ class CXAgentStudioFastAPIServer(TACFastAPIServer):
     Shutdown: `start()` handles SIGTERM itself. It marks the server as draining,
     refuses new WebSockets on every route (the handshake fails with HTTP 403),
     keeps serving HTTP so webhooks for live calls still land, and waits up to
-    `drain_timeout` for open WebSockets to close before uvicorn shuts down. A second SIGTERM, or
-    SIGINT, shuts down at once.
+    `drain_timeout` for open WebSockets to close before uvicorn shuts down. A
+    second SIGTERM, or SIGINT, shuts down at once.
     """
 
     def __init__(
@@ -248,6 +248,7 @@ class _DrainingUvicornServer(uvicorn.Server):
         super().__init__(config)
         self._tac_server = server
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._drain_requested = False
         self._drain_task: asyncio.Task[None] | None = None
 
     async def serve(self, sockets: Any = None) -> None:
@@ -255,16 +256,16 @@ class _DrainingUvicornServer(uvicorn.Server):
         await super().serve(sockets)
 
     def handle_exit(self, sig: int, frame: FrameType | None) -> None:
-        if sig != signal.SIGTERM or self._drain_task is not None or self._loop is None:
+        if sig != signal.SIGTERM or self._drain_requested or self._loop is None:
             super().handle_exit(sig, frame)
             return
+        self._drain_requested = True
         # Signal handlers run between bytecodes on the loop's thread, so hand off
         # to the loop rather than create the task here.
         self._loop.call_soon_threadsafe(self._start_drain, sig)
 
     def _start_drain(self, sig: int) -> None:
-        if self._drain_task is None:
-            self._drain_task = asyncio.ensure_future(self._drain_then_exit(sig))
+        self._drain_task = asyncio.ensure_future(self._drain_then_exit(sig))
 
     async def _drain_then_exit(self, sig: int) -> None:
         try:

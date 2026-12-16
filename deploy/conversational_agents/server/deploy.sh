@@ -103,7 +103,8 @@ echo "==> Building image..."
 # --- Deploy ----------------------------------------------------------------
 # timeout + no-cpu-throttling keep long-lived WebSocket calls alive.
 # Scaling out is safe: each call's WebSocket pins it to one instance, and
-# Dialogflow holds conversation history server-side by session id. min-instances 1 avoids a cold start on the first call.
+# Dialogflow holds conversation history server-side by session id.
+# min-instances 1 avoids a cold start on the first call.
 echo "==> Deploying service..."
 gcloud run deploy "$SERVICE" \
     --project "$PROJECT" \

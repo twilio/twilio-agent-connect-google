@@ -98,22 +98,22 @@ class TestDialedNumber:
 
 
 class TestHealthChecks:
-    def test_healthz_is_ok(self, client):
-        resp = client.get("/healthz")
+    def test_liveness_is_ok(self, client):
+        resp = client.get("/health/live")
         assert resp.status_code == 200
         assert resp.json() == {"status": "ok"}
 
-    def test_readyz_is_ok_while_serving(self, client):
-        resp = client.get("/readyz")
+    def test_readiness_is_ok_while_serving(self, client):
+        resp = client.get("/health/ready")
         assert resp.status_code == 200
         assert resp.json() == {"status": "ok"}
 
-    def test_readyz_is_503_while_draining_but_healthz_stays_ok(self, server, client):
+    def test_readiness_is_503_while_draining_but_liveness_stays_ok(self, server, client):
         asyncio.run(server.drain())
-        resp = client.get("/readyz")
+        resp = client.get("/health/ready")
         assert resp.status_code == 503
         assert resp.json() == {"status": "draining"}
-        assert client.get("/healthz").status_code == 200
+        assert client.get("/health/live").status_code == 200
 
 
 class _HeldWebSocket:

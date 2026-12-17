@@ -277,6 +277,22 @@ class TestSignals:
         call.release.set()
         await asyncio.wait_for(call.task, 1)
 
+    def test_ctrl_c_returns_from_start_without_a_traceback(self, server):
+        def interrupted_run(self: Any, sockets: Any = None) -> None:
+            self.started = True
+            raise KeyboardInterrupt
+
+        with patch("uvicorn.Server.run", interrupted_run):
+            server.start()
+
+    def test_start_exits_with_3_when_the_server_never_started(self, server):
+        def failed_startup(self: Any, sockets: Any = None) -> None:
+            self.started = False
+
+        with patch("uvicorn.Server.run", failed_startup), pytest.raises(SystemExit) as exc:
+            server.start()
+        assert exc.value.code == 3
+
     def test_uvicorn_server_uses_the_configured_host_and_port(self, server):
         uv = server._build_uvicorn_server()
         assert uv.config.host == server.config.host

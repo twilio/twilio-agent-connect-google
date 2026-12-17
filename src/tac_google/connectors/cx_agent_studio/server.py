@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import signal
+import sys
 import time
 from types import FrameType
 from typing import Any
@@ -35,6 +36,7 @@ from tac.server import (
     build_websocket_signature_dependency,
 )
 from tac.server.fastapi_server import TACFastAPIServer
+from uvicorn.main import STARTUP_FAILURE
 
 from tac_google.connectors.cx_agent_studio.voice_s2s.channel import VoiceS2SChannel
 
@@ -167,7 +169,14 @@ class CXAgentStudioFastAPIServer(TACFastAPIServer):
     def start(self) -> None:
         """Start uvicorn serving `self.app`, draining live calls on SIGTERM."""
         logger.info(f"Starting TAC FastAPI Server on {self.config.host}:{self.config.port}")
-        self._build_uvicorn_server().run()
+        # Mirrors what `uvicorn.run()` does around `Server.run()`.
+        server = self._build_uvicorn_server()
+        try:
+            server.run()
+        except KeyboardInterrupt:
+            pass
+        if not server.started:
+            sys.exit(STARTUP_FAILURE)
 
     def _build_uvicorn_server(self) -> _DrainingUvicornServer:
         config = uvicorn.Config(

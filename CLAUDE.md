@@ -120,7 +120,7 @@ Connectors combine agent runtime integration with channel management. Each one:
 
 **CXAgentStudioFastAPIServer**: `TACFastAPIServer` plus the TwiML and WebSocket routes for S2S voice. Pass it a `VoiceChannel`, a `VoiceS2SChannel`, or `None`. Every other connector uses `tac.server.TACFastAPIServer` directly.
 
-It also adds `/healthz` (always 200) and `/readyz` (503 while draining), and its `start()` drains on SIGTERM: an ASGI middleware (`_WebSocketGate`) refuses new WebSockets on every route, HTTP keeps serving, and the server waits up to `drain_timeout` (default 9 s) for open WebSockets before uvicorn shuts down. The default fits Cloud Run's fixed 10 s between SIGTERM and SIGKILL. Stock uvicorn closes every WebSocket with code 1012 within about 0.1 s of SIGTERM, which is why `start()` runs its own `uvicorn.Server` subclass. SIGINT or a second SIGTERM shuts down at once.
+It also adds `/health/live` (always 200) and `/health/ready` (503 while draining), named without a trailing `z` because Cloud Run reserves some such paths (it answers `/healthz` itself), and its `start()` drains on SIGTERM: an ASGI middleware (`_WebSocketGate`) refuses new WebSockets on every route, HTTP keeps serving, and the server waits up to `drain_timeout` (default 9 s) for open WebSockets before uvicorn shuts down. The default fits Cloud Run's fixed 10 s between SIGTERM and SIGKILL. Stock uvicorn closes every WebSocket with code 1012 within about 0.1 s of SIGTERM, which is why `start()` runs its own `uvicorn.Server` subclass. SIGINT or a second SIGTERM shuts down at once.
 
 ### Running multiple instances
 

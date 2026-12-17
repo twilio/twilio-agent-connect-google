@@ -260,7 +260,11 @@ When Cloud Run scales in or rolls out a new revision, it sends the instance
 SIGTERM and kills it 10 s later. That window is fixed; Cloud Run has no setting
 to lengthen it. On SIGTERM the server:
 
-- Answers `/readyz` with 503 (`/healthz` stays 200).
+- Answers `/health/ready` with 503 (`/health/live` stays 200). Nothing in
+  this deploy probes them; they are for an external health check or load
+  balancer. They avoid `/healthz`-style names because Cloud Run reserves some
+  paths ending in `z`
+  ([known issues](https://docs.cloud.google.com/run/docs/known-issues)).
 - Refuses new WebSockets, while HTTP webhooks keep working.
 - Waits up to 9 s for live calls to end, then shuts down. Calls still open
   after that are cut off.

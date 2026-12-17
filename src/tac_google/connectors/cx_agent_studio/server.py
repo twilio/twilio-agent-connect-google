@@ -7,7 +7,7 @@ either type and dispatches on `isinstance`: a `VoiceChannel` goes to
 `TACFastAPIServer` as usual; a `VoiceS2SChannel` gets its own routes
 registered here instead.
 
-It also adds `/healthz` and `/readyz`, and a `start()` that drains live calls
+It also adds `/health/live` and `/health/ready`, and a `start()` that drains live calls
 on SIGTERM instead of letting uvicorn close them straight away.
 """
 
@@ -68,9 +68,12 @@ class CXAgentStudioFastAPIServer(TACFastAPIServer):
 
     Health checks:
 
-    - `GET /healthz` returns 200 while the process is up.
-    - `GET /readyz` returns 200 while serving, and 503 once the server is
-      draining.
+    - `GET /health/live` returns 200 while the process is up.
+    - `GET /health/ready` returns 200 while serving, and 503 once the server
+      is draining.
+
+    The paths avoid a trailing `z` (as in `/healthz`): Cloud Run reserves some
+    paths ending in `z` and answers them itself, so they never reach the app.
 
     Shutdown: `start()` handles SIGTERM itself. It marks the server as draining,
     refuses new WebSockets on every route (the handshake fails with HTTP 403),
@@ -175,13 +178,13 @@ class CXAgentStudioFastAPIServer(TACFastAPIServer):
         super()._register_routes(app)
         app.add_middleware(_WebSocketGate, server=self)
 
-        @app.get("/healthz")
-        async def healthz() -> JSONResponse:
+        @app.get("/health/live")
+        async def health_live() -> JSONResponse:
             """Liveness: the process is up."""
             return JSONResponse({"status": "ok"})
 
-        @app.get("/readyz")
-        async def readyz() -> JSONResponse:
+        @app.get("/health/ready")
+        async def health_ready() -> JSONResponse:
             """Readiness: 503 once the server is draining."""
             if self._draining:
                 return JSONResponse({"status": "draining"}, status_code=503)

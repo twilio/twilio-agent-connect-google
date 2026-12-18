@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketDenialResponse
 from tac import TACConfig
 from twilio.request_validator import RequestValidator
 
@@ -65,11 +66,16 @@ class TestSignatureValidation:
         assert "wss://voice.example/ws" in resp.text
 
     @pytest.mark.parametrize("headers", [{}, {"X-Twilio-Signature": "invalid"}])
-    def test_media_stream_websocket_closes_with_1008_when_unsigned(self, client, headers):
-        with pytest.raises(WebSocketDisconnect) as excinfo:
+    def test_unsigned_media_stream_websocket_is_refused(self, client, headers):
+        with pytest.raises((WebSocketDisconnect, WebSocketDenialResponse)) as excinfo:
             with client.websocket_connect("/ws", headers=headers):
                 pass
-        assert excinfo.value.code == 1008
+        # TAC 2.8+ refuses at the handshake with HTTP 403; older TAC accepts, then closes 1008.
+        refusal = excinfo.value
+        if isinstance(refusal, WebSocketDenialResponse):
+            assert refusal.status_code == 403
+        else:
+            assert refusal.code == 1008
 
 
 class TestDialedNumber:

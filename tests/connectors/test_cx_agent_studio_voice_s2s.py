@@ -3,6 +3,7 @@
 import asyncio
 import audioop
 import base64
+import inspect
 import json
 import struct
 import time
@@ -12,6 +13,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 from tac.channels.messaging import MessagingChannel
 from tac.channels.websocket_protocol import WebSocketDisconnectError
+from tac.core.analytics import track_event as tac_track_event
 from tac.core.logging import get_logger
 from tac.models.voice import TwiMLRequest
 from websockets.exceptions import ConnectionClosedError
@@ -282,7 +284,9 @@ class TestSessionLifecycle:
         with patch("google.auth.default", return_value=(Mock(), "p")):
             channel = VoiceS2SChannel(
                 tac=SimpleNamespace(
-                    config=SimpleNamespace(account_sid="ACtest", phone_numbers=["+15555550100"])
+                    config=SimpleNamespace(account_sid="ACtest", phone_numbers=["+15555550100"]),
+                    # TAC 2.8+ channels bind their logger to the TAC's log fields.
+                    _log_fields={},
                 ),
                 agent_id="projects/p/locations/us/apps/a",
             )
@@ -307,13 +311,15 @@ class TestSessionLifecycle:
             await asyncio.wait_for(channel.handle_websocket(twilio_ws), timeout=2)
 
         started, ended = track.call_args_list
-        assert started.args == ("Conversation Started", "ACtest")
+        takes_config = "config" in inspect.signature(tac_track_event).parameters
+        identity = channel.tac.config if takes_config else "ACtest"
+        assert started.args == ("Conversation Started", identity)
         assert started.kwargs == {
             "channel": "voice_s2s",
             "conversation_id": "CA1",
             "has_profile_id": False,
         }
-        assert ended.args == ("Conversation Ended", "ACtest")
+        assert ended.args == ("Conversation Ended", identity)
         assert ended.kwargs["channel"] == "voice_s2s"
         assert ended.kwargs["conversation_id"] == "CA1"
         assert isinstance(ended.kwargs["duration_ms"], int)
@@ -808,6 +814,7 @@ class TestCXAgentStudioFastAPIServerVoiceDispatch:
 
         def fake_super_init(self, *, tac, voice_channel, messaging_channels, config, app):
             captured["voice_channel"] = voice_channel
+            self.tac, self.config, self.app = tac, Mock(), Mock()
 
         monkeypatch.setattr("tac.server.fastapi_server.TACFastAPIServer.__init__", fake_super_init)
         s2s_channel = make_bare_channel()

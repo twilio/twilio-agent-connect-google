@@ -78,15 +78,19 @@ class CXAgentStudioFastAPIServer(TACFastAPIServer):
             config=config,
             app=app,
         )
+        self._register_s2s_routes(tac)
 
-    def _register_routes(self, app: FastAPI) -> None:
-        super()._register_routes(app)
+    def _register_s2s_routes(self, tac: TAC) -> None:
+        # Added to the public `self.app` after `TACFastAPIServer.__init__` rather than by
+        # overriding its private `_register_routes`, whose signature changes between
+        # TAC releases.
         if self.voice_s2s_channel is None:
             return
 
+        app = self.app
         vc = self.voice_s2s_channel
-        http_sig = build_http_signature_dependency(self.tac.config.auth_token)
-        ws_sig = build_websocket_signature_dependency(self.tac.config.auth_token)
+        http_sig = build_http_signature_dependency(tac.config.auth_token)
+        ws_sig = build_websocket_signature_dependency(tac.config.auth_token)
 
         @app.post(self.config.twiml_path, dependencies=[Depends(http_sig)])
         async def s2s_twiml(request: Request) -> Response:
@@ -96,7 +100,7 @@ class CXAgentStudioFastAPIServer(TACFastAPIServer):
             xml = await vc.handle_incoming_call(twiml_request=TwiMLRequest.from_form(form_dict))
             return Response(content=xml, media_type="application/xml")
 
-        @app.websocket(self.tac.config.voice_websocket_path)
+        @app.websocket(tac.config.voice_websocket_path)
         async def s2s_media_stream(websocket: WebSocket, _: None = Depends(ws_sig)) -> None:
             """Bridge the call's Twilio Media Streams connection to CES BidiRunSession."""
             await vc.handle_websocket(FastAPIWebSocketAdapter(websocket))

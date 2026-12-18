@@ -14,7 +14,6 @@ on SIGTERM instead of letting uvicorn close them straight away.
 from __future__ import annotations
 
 import asyncio
-import logging
 import signal
 import sys
 import time
@@ -27,6 +26,7 @@ from fastapi.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 from tac.channels.messaging import MessagingChannel
 from tac.channels.voice import VoiceChannel
+from tac.core.logging import get_logger
 from tac.core.tac import TAC
 from tac.models.voice import TwiMLRequest
 from tac.server import (
@@ -40,7 +40,7 @@ from uvicorn.main import STARTUP_FAILURE
 
 from tac_google.connectors.cx_agent_studio.voice_s2s.channel import VoiceS2SChannel
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 DEFAULT_DRAIN_TIMEOUT = 9.0
 """Seconds `start()` waits for live calls after SIGTERM. Cloud Run sends SIGKILL
@@ -149,16 +149,15 @@ class CXAgentStudioFastAPIServer(TACFastAPIServer):
         deadline = time.monotonic() + self.drain_timeout
         if self._active_websockets:
             logger.info(
-                "Draining: waiting up to %.1f s for %d open WebSocket(s)",
-                self.drain_timeout,
-                self._active_websockets,
+                f"Draining: waiting up to {self.drain_timeout:.1f} s for "
+                f"{self._active_websockets} open WebSocket(s)"
             )
         while self._active_websockets and time.monotonic() < deadline:
             await asyncio.sleep(0.05)
         if self._active_websockets:
             logger.warning(
-                "Drain timed out with %d WebSocket(s) still open; they will be closed",
-                self._active_websockets,
+                f"Drain timed out with {self._active_websockets} WebSocket(s) still open; "
+                "they will be closed"
             )
 
     def start(self) -> None:

@@ -1,6 +1,7 @@
 """CXAgentStudioFastAPIServer's routes, health checks and shutdown drain on a real app."""
 
 import asyncio
+import logging
 import signal
 from collections.abc import Iterator
 from typing import Any
@@ -198,6 +199,21 @@ class TestDrain:
 
         await asyncio.wait_for(server.drain(), 1)
         assert server.active_websockets == 1
+
+        call.release.set()
+        await asyncio.wait_for(call.task, 1)
+
+    @pytest.mark.asyncio
+    async def test_drain_logs_through_tac_logging(self, caplog):
+        server = _make_server(drain_timeout=0.2)
+        call = _HeldWebSocket(server, "/hold")
+        await asyncio.wait_for(call.accepted.wait(), 1)
+
+        with caplog.at_level(logging.INFO, logger="tac"):
+            await asyncio.wait_for(server.drain(), 1)
+        drain_records = [r for r in caplog.records if "Drain" in r.getMessage()]
+        assert [r.levelno for r in drain_records] == [logging.INFO, logging.WARNING]
+        assert all(r.name.startswith("tac.") for r in drain_records)
 
         call.release.set()
         await asyncio.wait_for(call.task, 1)

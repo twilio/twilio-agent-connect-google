@@ -3,16 +3,21 @@
 import asyncio
 import logging
 import signal
-from collections.abc import Iterator
+import socket
+import time
+from collections.abc import Callable, Iterator
 from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
+import httpx
 import pytest
+import websockets
 from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketDenialResponse
 from tac import TACConfig
 from twilio.request_validator import RequestValidator
+from websockets.asyncio.client import connect as ws_connect
 
 from tac_google.connectors.cx_agent_studio.server import CXAgentStudioFastAPIServer
 from tac_google.connectors.cx_agent_studio.voice_s2s.channel import VoiceS2SChannel
@@ -313,3 +318,103 @@ class TestSignals:
         uv = server._build_uvicorn_server()
         assert uv.config.host == server.config.host
         assert uv.config.port == server.config.port
+
+
+async def _wait_until(condition: Callable[[], bool], timeout: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError("condition not met in time")
+        await asyncio.sleep(0.01)
+
+
+@pytest.fixture
+def reraised_signals() -> Iterator[list[int]]:
+    """Catch the SIGTERM uvicorn re-raises after a graceful shutdown.
+
+    Without this, it would reach the test process's default handler and kill it.
+    """
+    received: list[int] = []
+    previous = signal.signal(signal.SIGTERM, lambda sig, frame: received.append(sig))
+    yield received
+    signal.signal(signal.SIGTERM, previous)
+
+
+class TestRealUvicornServer:
+    """Runs uvicorn's real serve loop and shutdown on a free port.
+
+    Only OS signal delivery is skipped: tests call `handle_exit` directly.
+    """
+
+    @staticmethod
+    async def _serve(
+        server: CXAgentStudioFastAPIServer,
+    ) -> tuple[Any, asyncio.Task[None], str]:
+        @server.app.websocket("/echo")
+        async def echo(websocket: WebSocket) -> None:
+            await websocket.accept()
+            try:
+                while True:
+                    await websocket.send_text(await websocket.receive_text())
+            except WebSocketDisconnect:
+                pass
+
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        uv = server._build_uvicorn_server()
+        serving = asyncio.ensure_future(uv.serve(sockets=[sock]))
+        await _wait_until(lambda: uv.started or serving.done())
+        assert uv.started
+        return uv, serving, f"127.0.0.1:{port}"
+
+    @pytest.mark.asyncio
+    async def test_sigterm_keeps_a_live_call_and_http_up_until_the_call_ends(
+        self, reraised_signals
+    ):
+        server = _make_server(drain_timeout=30)
+        uv, serving, addr = await self._serve(server)
+
+        async with ws_connect(f"ws://{addr}/echo") as call, httpx.AsyncClient() as http:
+            await call.send("before")
+            assert await asyncio.wait_for(call.recv(), 5) == "before"
+
+            uv.handle_exit(signal.SIGTERM, None)
+            await _wait_until(lambda: server.draining)
+
+            ready = await http.get(f"http://{addr}/health/ready", timeout=5)
+            live = await http.get(f"http://{addr}/health/live", timeout=5)
+            assert (ready.status_code, live.status_code) == (503, 200)
+
+            with pytest.raises(websockets.exceptions.InvalidStatus) as refused:
+                async with ws_connect(f"ws://{addr}/echo", open_timeout=5):
+                    pass
+            assert refused.value.response.status_code == 403
+
+            await call.send("during drain")
+            assert await asyncio.wait_for(call.recv(), 5) == "during drain"
+            assert not serving.done()
+
+        await asyncio.wait_for(serving, 10)
+        assert reraised_signals == [signal.SIGTERM]
+
+    @pytest.mark.asyncio
+    async def test_call_still_open_at_the_drain_limit_is_closed_with_1012(self, reraised_signals):
+        server = _make_server(drain_timeout=0.5)
+        uv, serving, addr = await self._serve(server)
+
+        async with ws_connect(f"ws://{addr}/echo") as call:
+            await call.send("hello")
+            assert await asyncio.wait_for(call.recv(), 5) == "hello"
+
+            started = time.monotonic()
+            uv.handle_exit(signal.SIGTERM, None)
+            with pytest.raises(websockets.exceptions.ConnectionClosed) as closed:
+                await asyncio.wait_for(call.recv(), 10)
+            assert time.monotonic() - started >= 0.5
+            assert closed.value.rcvd is not None
+            assert closed.value.rcvd.code == 1012
+
+        await asyncio.wait_for(serving, 10)
+        assert reraised_signals == [signal.SIGTERM]

@@ -272,6 +272,10 @@ to lengthen it. On SIGTERM the server:
 New calls go to other instances, so only a call that runs past those 9 s is
 dropped.
 
+The drain only waits for calls. The server acknowledges each text message before
+the agent answers it, so if the instance stops while the agent is still working
+on a reply, that reply is lost and Twilio doesn't resend the message.
+
 ---
 
 ## Twilio Configuration

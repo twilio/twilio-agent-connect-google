@@ -190,7 +190,9 @@ several instances is safe: a call stays on the instance its WebSocket reached,
 and the agent keeps conversation history by session id.
 
 When Cloud Run stops an instance (for example while rolling out a new
-revision), calls still open on it are cut off.
+revision), calls still open on it are cut off. So is the reply to a text message
+the agent is still working on: the server acknowledges each message before the
+agent answers, so Twilio doesn't resend it.
 
 ---
 

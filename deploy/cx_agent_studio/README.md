@@ -249,6 +249,33 @@ Configure Twilio:
 Copy those webhook URLs for the next section. Re-running `make deploy-server`
 keeps the same URL, including after switching cascaded/s2s.
 
+### Scaling and shutdown
+
+The service runs between `MIN_INSTANCES` (default 1) and `MAX_INSTANCES`
+(default 10) instances; set either in `.env` and re-run `make deploy-server`.
+Running several instances is safe: a call stays on the instance its WebSocket
+reached, and CX Agent Studio keeps conversation history by session id.
+
+When Cloud Run scales in or rolls out a new revision, it sends the instance
+SIGTERM and kills it 10 s later. That window is fixed; Cloud Run has no setting
+to lengthen it. On SIGTERM the server:
+
+- Answers `/health/ready` with 503 (`/health/live` stays 200). Nothing in
+  this deploy probes them; they are for an external health check or load
+  balancer. They avoid `/healthz`-style names because Cloud Run reserves some
+  paths ending in `z`
+  ([known issues](https://docs.cloud.google.com/run/docs/known-issues)).
+- Refuses new WebSockets, while HTTP webhooks keep working.
+- Waits up to 9 s for live calls to end, then shuts down. Calls still open
+  after that are cut off.
+
+New calls go to other instances, so only a call that runs past those 9 s is
+dropped.
+
+The drain only waits for calls. The server acknowledges each text message before
+the agent answers it, so if the instance stops while the agent is still working
+on a reply, that reply is lost and Twilio doesn't resend the message.
+
 ---
 
 ## Twilio Configuration

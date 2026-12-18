@@ -210,7 +210,7 @@ Tests live in `tests/connectors/` and use pytest with `@pytest.mark.asyncio` for
 - Mock Google clients and `AuthorizedSession` with pytest fixtures rather than calling Google APIs
 - Build a `TAC` stand-in with a `config` attribute when a channel reads `tac.config`; newer TAC releases read more of it
 
-CI's `TAC Compat` matrix also runs lint, mypy and tests against the latest patch of each `twilio-agent-connect` minor in the `pyproject.toml` range (`.github/scripts/tac_versions.py`), so code must work on the oldest supported minor, not just the locked one. The matrix runs on Python 3.10, the oldest version this package supports. Reproduce and fix steps: CONTRIBUTING.md, "SDK Compatibility Checks".
+CI's `TAC Compat` matrix also runs lint, mypy and tests against the latest patch of each `twilio-agent-connect` minor in the `pyproject.toml` range (`.github/scripts/tac_versions.py`), so code must work on the oldest supported minor, not just the locked one. Each version runs on the oldest Python that both this package and that release support (for example 3.11 for a release that requires it); a release no supported Python can install is skipped. Reproduce and fix steps: CONTRIBUTING.md, "SDK Compatibility Checks".
 
 ## Updating TAC Dependency
 

@@ -27,7 +27,6 @@ from __future__ import annotations
 import asyncio
 import audioop
 import base64
-import inspect
 import json
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -52,9 +51,6 @@ if TYPE_CHECKING:
     from twilio.rest import Client
 
 logger = get_logger(__name__)
-
-# TAC 2.8 changed `track_event`'s second argument from the account SID to the config.
-_TRACK_EVENT_TAKES_CONFIG = "config" in inspect.signature(track_event).parameters
 
 _CES_WSS_HOST = "ces.googleapis.com"
 
@@ -193,7 +189,7 @@ class VoiceS2SChannel(BaseChannel):
         )
         track_event(
             "Conversation Started",
-            self._analytics_identity(),
+            self.tac.config,
             channel=self._telemetry_channel,
             conversation_id=conv_id,
             has_profile_id=False,
@@ -220,7 +216,7 @@ class VoiceS2SChannel(BaseChannel):
 
         track_event(
             "Conversation Ended",
-            self._analytics_identity(),
+            self.tac.config,
             channel=self._telemetry_channel,
             conversation_id=conv_id,
             duration_ms=duration_ms,
@@ -231,10 +227,6 @@ class VoiceS2SChannel(BaseChannel):
             conversation_id=conv_id,
             channel=self.get_channel_name(),
         )
-
-    def _analytics_identity(self) -> Any:
-        config = self.tac.config
-        return config if _TRACK_EVENT_TAKES_CONFIG else config.account_sid
 
     async def handle_incoming_call(
         self,
@@ -520,7 +512,7 @@ class VoiceS2SChannel(BaseChannel):
                         message = await asyncio.wait_for(
                             anext(messages), timeout=min(_END_SESSION_DRAIN_IDLE_S, remaining)
                         )
-                except (StopAsyncIteration, asyncio.TimeoutError):
+                except (TimeoutError, StopAsyncIteration):
                     break
                 except ConnectionClosed:
                     # Any close after endSession still lets the farewell play out.
@@ -593,7 +585,7 @@ class VoiceS2SChannel(BaseChannel):
                     await asyncio.wait_for(
                         playback_flushed.wait(), timeout=_END_OF_CALL_MARK_TIMEOUT_S
                     )
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     logger.warning(
                         "Timed out waiting for Twilio to confirm playback before hanging up",
                         conversation_id=conv_id,

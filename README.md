@@ -13,7 +13,7 @@
 
   <div align="center">
     <a href="https://pypi.org/project/twilio-agent-connect-google/"><img alt="PyPI" src="https://img.shields.io/pypi/v/twilio-agent-connect-google.svg"/></a>
-    <a href="https://github.com/twilio/twilio-agent-connect-google"><img alt="Python SDK" src="https://img.shields.io/badge/Python-3.10--3.11-3776AB.svg"/></a>
+    <a href="https://github.com/twilio/twilio-agent-connect-google"><img alt="Python SDK" src="https://img.shields.io/badge/Python-3.11-3776AB.svg"/></a>
     <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-green.svg"/></a>
     <a href="getting_started/examples/"><img alt="Getting Started" src="https://img.shields.io/badge/Getting%20Started-Examples-F22F46.svg"/></a>
   </div>
@@ -80,7 +80,7 @@ pip install twilio-agent-connect-google[conversational-agents,server]
 pip install twilio-agent-connect-google[dev]
 ```
 
-> **Note**: Requires **Python 3.10 or 3.11**. Python 3.12+ is not supported because GCP Agent Platform Runtime (Reasoning Engine) only supports Python 3.8–3.11. We recommend Python 3.11.
+> **Note**: Requires **Python 3.11**. Python 3.12+ is not supported because GCP Agent Platform Runtime (Reasoning Engine) only supports Python 3.8–3.11.
 
 ## Configuration
 

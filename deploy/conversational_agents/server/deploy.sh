@@ -28,6 +28,8 @@ SECRET_ENV_KEYS="TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN TWILIO_API_KEY TWILIO_API_
 # Build + Cloud Run runtime identity: the dedicated tac-deployer SA (create it
 # with `make create-sa`). Override with DEPLOY_SERVICE_ACCOUNT if needed.
 SA_EMAIL="${DEPLOY_SERVICE_ACCOUNT:-tac-deployer@${PROJECT}.iam.gserviceaccount.com}"
+MIN_INSTANCES="${MIN_INSTANCES:-1}"
+MAX_INSTANCES="${MAX_INSTANCES:-10}"
 
 echo "==> Deploying $SERVICE to Cloud Run ($PROJECT / $REGION)"
 
@@ -43,7 +45,7 @@ while IFS= read -r line || [ -n "$line" ]; do
     val="${line#*=}"
     case "$key" in
         PORT|TWILIO_SERVER_PORT|TWILIO_VOICE_PUBLIC_DOMAIN|GOOGLE_APPLICATION_CREDENTIALS) continue ;;
-        CLOUD_RUN_SERVICE|ARTIFACT_REPO|DEPLOY_SERVICE_ACCOUNT) continue ;;
+        CLOUD_RUN_SERVICE|ARTIFACT_REPO|DEPLOY_SERVICE_ACCOUNT|MIN_INSTANCES|MAX_INSTANCES) continue ;;
     esac
     case " $SECRET_ENV_KEYS " in *" $key "*) continue ;; esac
     val="${val%\"}"; val="${val#\"}"
@@ -99,10 +101,10 @@ echo "==> Building image..."
     . )
 
 # --- Deploy ----------------------------------------------------------------
-# timeout + no-cpu-throttling keep long-lived WebSocket calls alive;
-# min/max-instances 1 because VoiceChannel's default ThreadSafeSessionManager
-# tracks in-flight tasks (e.g. voice barge-in) in process memory — Dialogflow
-# itself holds conversation history server-side by session id.
+# timeout + no-cpu-throttling keep long-lived WebSocket calls alive.
+# Scaling out is safe: each call's WebSocket pins it to one instance, and
+# Dialogflow holds conversation history server-side by session id.
+# min-instances 1 avoids a cold start on the first call.
 echo "==> Deploying service..."
 gcloud run deploy "$SERVICE" \
     --project "$PROJECT" \
@@ -114,8 +116,8 @@ gcloud run deploy "$SERVICE" \
     --port 8080 \
     --timeout 3600 \
     --no-cpu-throttling \
-    --min-instances 1 \
-    --max-instances 1 \
+    --min-instances "$MIN_INSTANCES" \
+    --max-instances "$MAX_INSTANCES" \
     --memory 1Gi \
     --cpu 1 \
     --env-vars-file "$ENV_YAML" \

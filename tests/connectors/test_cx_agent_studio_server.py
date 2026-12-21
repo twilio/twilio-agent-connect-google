@@ -319,6 +319,10 @@ class TestSignals:
         assert uv.config.host == server.config.host
         assert uv.config.port == server.config.port
 
+    def test_default_drain_leaves_time_for_end_of_call_cleanup_before_sigkill(self, server):
+        cloud_run_sigkill_after = 10
+        assert cloud_run_sigkill_after - server.drain_timeout >= 1.5
+
 
 async def _wait_until(condition: Callable[[], bool], timeout: float = 10.0) -> None:
     deadline = time.monotonic() + timeout
@@ -418,3 +422,31 @@ class TestRealUvicornServer:
 
         await asyncio.wait_for(serving, 10)
         assert reraised_signals == [signal.SIGTERM]
+
+    @pytest.mark.asyncio
+    async def test_second_sigterm_mid_drain_closes_the_call_and_exits_at_once(
+        self, reraised_signals
+    ):
+        server = _make_server(drain_timeout=30)
+        uv, serving, addr = await self._serve(server)
+
+        async with ws_connect(f"ws://{addr}/echo") as call:
+            await call.send("hello")
+            assert await asyncio.wait_for(call.recv(), 5) == "hello"
+
+            uv.handle_exit(signal.SIGTERM, None)
+            await _wait_until(lambda: server.draining)
+            started = time.monotonic()
+            uv.handle_exit(signal.SIGTERM, None)
+
+            with pytest.raises(websockets.exceptions.ConnectionClosed) as closed:
+                await asyncio.wait_for(call.recv(), 5)
+            assert closed.value.rcvd is not None
+            assert closed.value.rcvd.code == 1012
+
+        await asyncio.wait_for(serving, 5)
+        assert time.monotonic() - started < 5
+        # Like stock uvicorn, it re-raises every SIGTERM it caught.
+        assert reraised_signals == [signal.SIGTERM, signal.SIGTERM]
+        # The abandoned drain returns once the closed call is gone.
+        await asyncio.wait_for(uv._drain_task, 5)

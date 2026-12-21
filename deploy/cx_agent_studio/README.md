@@ -266,10 +266,12 @@ to lengthen it. On SIGTERM the server:
   paths ending in `z`
   ([known issues](https://docs.cloud.google.com/run/docs/known-issues)).
 - Refuses new WebSockets, while HTTP webhooks keep working.
-- Waits up to 9 s for live calls to end, then shuts down. Calls still open
-  after that are cut off.
+- Waits up to 8 s for live calls to end, then shuts down. Calls still open
+  after that are cut off, and their end-of-call cleanup (such as an
+  `on_conversation_ended` hook) gets up to about 2 s, until Cloud Run kills
+  the instance.
 
-New calls go to other instances, so only a call that runs past those 9 s is
+New calls go to other instances, so only a call that runs past those 8 s is
 dropped.
 
 The drain only waits for calls. The server acknowledges each text message before

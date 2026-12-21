@@ -42,9 +42,10 @@ from tac_google.connectors.cx_agent_studio.voice_s2s.channel import VoiceS2SChan
 
 logger = get_logger(__name__)
 
-DEFAULT_DRAIN_TIMEOUT = 9.0
+DEFAULT_DRAIN_TIMEOUT = 8.0
 """Seconds `start()` waits for live calls after SIGTERM. Cloud Run sends SIGKILL
-10 s after SIGTERM, which leaves about 1 s for uvicorn's own shutdown."""
+10 s after SIGTERM, so calls still open at the limit get the remaining ~2 s for
+their end-of-call cleanup (closing the CES session, `on_conversation_ended`)."""
 
 # "Try again later". Sent before the handshake completes, so uvicorn answers the
 # client with HTTP 403.
@@ -65,8 +66,9 @@ class CXAgentStudioFastAPIServer(TACFastAPIServer):
         app: Existing `FastAPI` app to register routes onto, same as
             `TACFastAPIServer`.
         drain_timeout: Seconds to wait for live calls to end after SIGTERM
-            before uvicorn shuts down and closes them. Defaults to 9, to fit
-            inside Cloud Run's fixed 10 s between SIGTERM and SIGKILL.
+            before uvicorn shuts down and closes them. Defaults to 8, which
+            leaves time inside Cloud Run's fixed 10 s between SIGTERM and SIGKILL
+            for calls closed at the limit to run their end-of-call cleanup.
 
     Health checks:
 

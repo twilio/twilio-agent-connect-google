@@ -84,15 +84,10 @@ class TestSignatureValidation:
 
     @pytest.mark.parametrize("headers", [{}, {"X-Twilio-Signature": "invalid"}])
     def test_unsigned_media_stream_websocket_is_refused(self, client, headers):
-        with pytest.raises((WebSocketDisconnect, WebSocketDenialResponse)) as excinfo:
+        with pytest.raises(WebSocketDenialResponse) as excinfo:
             with client.websocket_connect("/ws", headers=headers):
                 pass
-        # TAC 2.8+ refuses at the handshake with HTTP 403; older TAC accepts, then closes 1008.
-        refusal = excinfo.value
-        if isinstance(refusal, WebSocketDenialResponse):
-            assert refusal.status_code == 403
-        else:
-            assert refusal.code == 1008
+        assert excinfo.value.status_code == 403
 
 
 class TestDialedNumber:

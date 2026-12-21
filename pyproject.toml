@@ -3,7 +3,7 @@ name = "twilio-agent-connect-google"
 version = "1.0.0"
 description = "Google Cloud integrations for Twilio Agent Connect (TAC) - connectors for Google Cloud agent runtimes"
 readme = "README.md"
-requires-python = ">=3.10,<3.12"
+requires-python = ">=3.11,<3.12"
 license = { text = "MIT" }
 authors = [
     { name = "Twilio", email = "help@twilio.com" }
@@ -14,19 +14,18 @@ classifiers = [
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
 ]
 
 dependencies = [
     # Core TAC from PyPI
-    "twilio-agent-connect>=2.7.0,<3",
+    "twilio-agent-connect>=2.8.0,<3",
 ]
 
 [project.optional-dependencies]
 # FastAPI-based TAC Server (uses TAC core's server extras)
 server = [
-    "twilio-agent-connect[server]>=2.7.0,<3",
+    "twilio-agent-connect[server]>=2.8.0,<3",
     "python-dotenv>=1.0.0",
 ]
 
@@ -59,7 +58,7 @@ dev = [
     "google-genai>=2.9,<3",
     "google-adk[a2a]>=2.14.0,<2.15; python_version >= '3.11'",
     # Server dependencies (via TAC core)
-    "twilio-agent-connect[server]>=2.7.0,<3",
+    "twilio-agent-connect[server]>=2.8.0,<3",
     "python-dotenv>=1.0.0",
     # Dev tools
     "pytest>=9.0.3,<10",
@@ -121,7 +120,7 @@ exclude = [
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "C4", "UP", "N"]
@@ -137,7 +136,7 @@ known-first-party = ["tac_google"]
 combine-as-imports = true
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = true

@@ -3,7 +3,6 @@
 import asyncio
 import audioop
 import base64
-import inspect
 import json
 import struct
 import time
@@ -13,7 +12,6 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 from tac.channels.messaging import MessagingChannel
 from tac.channels.websocket_protocol import WebSocketDisconnectError
-from tac.core.analytics import track_event as tac_track_event
 from tac.core.logging import get_logger
 from tac.models.voice import TwiMLRequest
 from websockets.exceptions import ConnectionClosedError
@@ -311,15 +309,13 @@ class TestSessionLifecycle:
             await asyncio.wait_for(channel.handle_websocket(twilio_ws), timeout=2)
 
         started, ended = track.call_args_list
-        takes_config = "config" in inspect.signature(tac_track_event).parameters
-        identity = channel.tac.config if takes_config else "ACtest"
-        assert started.args == ("Conversation Started", identity)
+        assert started.args == ("Conversation Started", channel.tac.config)
         assert started.kwargs == {
             "channel": "voice_s2s",
             "conversation_id": "CA1",
             "has_profile_id": False,
         }
-        assert ended.args == ("Conversation Ended", identity)
+        assert ended.args == ("Conversation Ended", channel.tac.config)
         assert ended.kwargs["channel"] == "voice_s2s"
         assert ended.kwargs["conversation_id"] == "CA1"
         assert isinstance(ended.kwargs["duration_ms"], int)

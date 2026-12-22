@@ -10,7 +10,7 @@
       
       
       
-        <link rel="canonical" href="https://twilio.github.io/twilio-agent-connect-google/1.0.0/deploy/agent_platform/adk/">
+        <link rel="canonical" href="https://twilio.github.io/twilio-agent-connect-google/1.1.0/deploy/agent_platform/adk/">
       
       
         <link rel="prev" href="../">
@@ -799,6 +799,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#scaling" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Scaling
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1342,6 +1353,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#scaling" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Scaling
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1559,6 +1581,9 @@ deploy fills it in):</p>
 
 <span class="c1"># Twilio Configuration</span>
 <span class="nv">TWILIO_PHONE_NUMBER</span><span class="o">=</span>+1234567890
+<span class="c1"># Optional: several numbers (an allowlist of your Twilio numbers; first is the default).</span>
+<span class="c1"># Replaces TWILIO_PHONE_NUMBER above; if both are set, that one is the default.</span>
+<span class="c1"># TWILIO_PHONE_NUMBERS=+1234567890,+1987654321</span>
 <span class="nv">TWILIO_CONVERSATION_CONFIGURATION_ID</span><span class="o">=</span>conv_configuration_xxxx
 </code></pre></div>
 <p><strong>Where to find Twilio values:</strong>
@@ -1596,6 +1621,15 @@ Configure Twilio:
 </code></pre></div>
 <p>Copy these webhook URLs for Twilio configuration. Re-running <code>make deploy-server</code>
 keeps the same URL.</p>
+<h3 id="scaling">Scaling<a class="headerlink" href="#scaling" title="Permanent link">&para;</a></h3>
+<p>The service runs between <code>MIN_INSTANCES</code> (default 1) and <code>MAX_INSTANCES</code>
+(default 10) instances; set either in <code>.env</code> and re-run the deploy. Running
+several instances is safe: a call stays on the instance its WebSocket reached,
+and the agent keeps conversation history by session id.</p>
+<p>When Cloud Run stops an instance (for example while rolling out a new
+revision), calls still open on it are cut off. So is the reply to a text message
+the agent is still working on: the server acknowledges each message before the
+agent answers, so Twilio doesn't resend it.</p>
 <hr />
 <h2 id="twilio-configuration">Twilio Configuration<a class="headerlink" href="#twilio-configuration" title="Permanent link">&para;</a></h2>
 <h3 id="configure-voice-webhook-phone-number">Configure Voice Webhook (Phone Number)<a class="headerlink" href="#configure-voice-webhook-phone-number" title="Permanent link">&para;</a></h3>

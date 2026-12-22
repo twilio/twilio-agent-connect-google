@@ -10,7 +10,7 @@
       
       
       
-        <link rel="canonical" href="https://twilio.github.io/twilio-agent-connect-google/1.0.0/deploy/conversational_agents/">
+        <link rel="canonical" href="https://twilio.github.io/twilio-agent-connect-google/1.1.0/deploy/conversational_agents/">
       
       
         <link rel="prev" href="../cx_agent_studio/agent/">
@@ -1036,6 +1036,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#scaling" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Scaling
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1241,6 +1252,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#scaling" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Scaling
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1382,6 +1404,15 @@ gcloud<span class="w"> </span>auth<span class="w"> </span>application-default<sp
 <li>Conversation Orchestrator status callback → <code>https://&lt;service-url&gt;/webhook</code></li>
 <li>Voice "A call comes in" → <code>https://&lt;service-url&gt;/twiml</code></li>
 </ul>
+<h3 id="scaling">Scaling<a class="headerlink" href="#scaling" title="Permanent link">&para;</a></h3>
+<p>The service runs between <code>MIN_INSTANCES</code> (default 1) and <code>MAX_INSTANCES</code>
+(default 10) instances; set either in <code>.env</code> and re-run the deploy. Running
+several instances is safe: a call stays on the instance its WebSocket reached,
+and the agent keeps conversation history by session id.</p>
+<p>When Cloud Run stops an instance (for example while rolling out a new
+revision), calls still open on it are cut off. So is the reply to a text message
+the agent is still working on: the server acknowledges each message before the
+agent answers, so Twilio doesn't resend it.</p>
 <h2 id="twilio-configuration">Twilio Configuration<a class="headerlink" href="#twilio-configuration" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Voice</strong> (Phone Number → "A call comes in"): the <code>/twiml</code> URL, POST.</li>

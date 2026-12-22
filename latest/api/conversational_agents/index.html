@@ -10,7 +10,7 @@
       
       
       
-        <link rel="canonical" href="https://twilio.github.io/twilio-agent-connect-google/1.0.0/api/conversational_agents/">
+        <link rel="canonical" href="https://twilio.github.io/twilio-agent-connect-google/1.1.0/api/conversational_agents/">
       
       
         <link rel="prev" href="../cx_agent_studio/">
@@ -1155,8 +1155,8 @@ is text too.</p>
 (default 30 min). This connector derives one stable session id per
 conversation (a UUID hash of the TAC conversation id, to fit Dialogflow's
 36-char session id limit) and reuses it on every turn, so Dialogflow keeps
-the context (no local history is built). Conversation Memory is injected
-only when it changes turn-to-turn (see <code>_maybe_tag_memory</code>).</p>
+the context (no local history is built). Conversation Memory is tagged every
+messaging turn, and on voice only when it changes (see <code>_maybe_tag_memory</code>).</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>

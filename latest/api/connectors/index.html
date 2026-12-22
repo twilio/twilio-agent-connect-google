@@ -10,7 +10,7 @@
       
       
       
-        <link rel="canonical" href="https://twilio.github.io/twilio-agent-connect-google/1.0.0/api/connectors/">
+        <link rel="canonical" href="https://twilio.github.io/twilio-agent-connect-google/1.1.0/api/connectors/">
       
       
         <link rel="prev" href="../..">
@@ -1883,8 +1883,8 @@ is text too.</p>
 (default 30 min). This connector derives one stable session id per
 conversation (a UUID hash of the TAC conversation id, to fit Dialogflow's
 36-char session id limit) and reuses it on every turn, so Dialogflow keeps
-the context (no local history is built). Conversation Memory is injected
-only when it changes turn-to-turn (see <code>_maybe_tag_memory</code>).</p>
+the context (no local history is built). Conversation Memory is tagged every
+messaging turn, and on voice only when it changes (see <code>_maybe_tag_memory</code>).</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -2130,8 +2130,8 @@ reply: response["outputs"][*]["text"]
 used here.</p>
 <p>Conversation history is kept server-side by CES: the TAC conversation id
 doubles as the CES session id, so every turn lands in the same session
-and no local history is built. Conversation Memory is injected only when it
-changes turn-to-turn (see <code>_maybe_tag_memory</code>).</p>
+and no local history is built. Conversation Memory is tagged every messaging
+turn, and on voice only when it changes (see <code>_maybe_tag_memory</code>).</p>
 <p>Every CX Agent Studio agent has an <code>end_session</code> tool attached by
 default, letting the model decide on its own when a call is done — see
 <code>_handle_end_session</code>.</p>
@@ -2492,7 +2492,7 @@ If None, uses default configuration (no deployment_id).</p>
   </span>
 
 <a href="#tac_google.connectors.VoiceS2SChannel.handle_incoming_call" class="headerlink" title="Permanent link">&para;</a></h4>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">handle_incoming_call</span><span class="p">(</span><span class="n">websocket_url</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="str">str</span></span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">handle_incoming_call</span><span class="p">(</span><span class="n">websocket_url</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">twiml_request</span><span class="p">:</span> <span class="n"><span title="tac.models.voice.TwiMLRequest">TwiMLRequest</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="str">str</span></span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -2537,6 +2537,25 @@ as a per-call affinity token. Takes precedence over the
                   <code>None</code>
             </td>
           </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>twiml_request</code>
+            </td>
+            <td>
+                  <code><span title="tac.models.voice.TwiMLRequest">TwiMLRequest</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The incoming Twilio voice webhook. When its dialed
+number (<code>To</code>) is a phone number outside <code>TACConfig.phone_numbers</code>,
+the call is answered with <code>&lt;Reject/&gt;</code> and reported through
+<code>TAC.on_error</code> with <code>dropped_inbound</code>.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
       </tbody>
     </table>
 
@@ -2568,6 +2587,17 @@ as a per-call affinity token. Takes precedence over the
 CES session id is derived from the Twilio call sid), then runs
 Twilio→CES and CES→Twilio concurrently until either side ends the
 call — the first to finish cancels the other.</p>
+<ul>
+<li><strong>Barge-in</strong>: on CES's <code>interruptionSignal</code>, Twilio's buffered agent
+  audio is cleared and the agent-audio resampler restarts.</li>
+<li><strong>End of session</strong>: on <code>endSession</code> (top-level or in <code>sessionOutput</code>),
+  audio CES still sends is played, then the call hangs up once Twilio
+  confirms playback finished (up to 15 s). Interruptions are ignored
+  from then on.</li>
+<li><strong>Escalation</strong>: if <code>endSession.metadata.session_escalated</code> is true, the
+  same playback wait runs, then the call is transferred to the Studio
+  handoff flow before the stream closes.</li>
+</ul>
 
 
     </div>

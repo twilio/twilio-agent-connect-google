@@ -10,7 +10,7 @@
       
       
       
-        <link rel="canonical" href="https://twilio.github.io/twilio-agent-connect-google/1.0.0/api/cx_agent_studio/">
+        <link rel="canonical" href="https://twilio.github.io/twilio-agent-connect-google/1.1.0/api/cx_agent_studio/">
       
       
         <link rel="prev" href="../agent_platform/">
@@ -512,6 +512,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#tac_google.connectors.cx_agent_studio.server.DEFAULT_DRAIN_TIMEOUT" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        DEFAULT_DRAIN_TIMEOUT
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#tac_google.connectors.cx_agent_studio.server.CXAgentStudioFastAPIServer" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -519,6 +530,56 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="CXAgentStudioFastAPIServer">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#tac_google.connectors.cx_agent_studio.server.CXAgentStudioFastAPIServer.draining" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        draining
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tac_google.connectors.cx_agent_studio.server.CXAgentStudioFastAPIServer.active_websockets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        active_websockets
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tac_google.connectors.cx_agent_studio.server.CXAgentStudioFastAPIServer.drain" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        drain
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tac_google.connectors.cx_agent_studio.server.CXAgentStudioFastAPIServer.start" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        start
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
         
@@ -1248,6 +1309,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#tac_google.connectors.cx_agent_studio.server.DEFAULT_DRAIN_TIMEOUT" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        DEFAULT_DRAIN_TIMEOUT
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#tac_google.connectors.cx_agent_studio.server.CXAgentStudioFastAPIServer" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1255,6 +1327,56 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="CXAgentStudioFastAPIServer">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#tac_google.connectors.cx_agent_studio.server.CXAgentStudioFastAPIServer.draining" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        draining
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tac_google.connectors.cx_agent_studio.server.CXAgentStudioFastAPIServer.active_websockets" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        active_websockets
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tac_google.connectors.cx_agent_studio.server.CXAgentStudioFastAPIServer.drain" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        drain
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#tac_google.connectors.cx_agent_studio.server.CXAgentStudioFastAPIServer.start" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        start
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
         
@@ -1469,8 +1591,8 @@ reply: response["outputs"][*]["text"]
 used here.</p>
 <p>Conversation history is kept server-side by CES: the TAC conversation id
 doubles as the CES session id, so every turn lands in the same session
-and no local history is built. Conversation Memory is injected only when it
-changes turn-to-turn (see <code>_maybe_tag_memory</code>).</p>
+and no local history is built. Conversation Memory is tagged every messaging
+turn, and on voice only when it changes (see <code>_maybe_tag_memory</code>).</p>
 <p>Every CX Agent Studio agent has an <code>end_session</code> tool attached by
 default, letting the model decide on its own when a call is done — see
 <code>_handle_end_session</code>.</p>
@@ -1741,6 +1863,8 @@ server wiring up <code>voice_channel=connector.voice</code>.</p>
 either type and dispatches on <code>isinstance</code>: a <code>VoiceChannel</code> goes to
 <code>TACFastAPIServer</code> as usual; a <code>VoiceS2SChannel</code> gets its own routes
 registered here instead.</p>
+<p>It also adds <code>/health/live</code> and <code>/health/ready</code>, and a <code>start()</code> that drains live calls
+on SIGTERM instead of letting uvicorn close them straight away.</p>
 
 
 
@@ -1759,6 +1883,32 @@ registered here instead.</p>
 
 
 
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="tac_google.connectors.cx_agent_studio.server.DEFAULT_DRAIN_TIMEOUT" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">DEFAULT_DRAIN_TIMEOUT</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#tac_google.connectors.cx_agent_studio.server.DEFAULT_DRAIN_TIMEOUT" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">DEFAULT_DRAIN_TIMEOUT</span> <span class="o">=</span> <span class="mf">8.0</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Seconds <code>start()</code> waits for live calls after SIGTERM. Cloud Run sends SIGKILL
+10 s after SIGTERM, so calls still open at the limit get the remaining ~2 s for
+their end-of-call cleanup (closing the CES session, <code>on_conversation_ended</code>).</p>
+
+    </div>
+
+</div>
+
 
 
 <div class="doc doc-object doc-class">
@@ -1770,12 +1920,17 @@ registered here instead.</p>
 
 
 <a href="#tac_google.connectors.cx_agent_studio.server.CXAgentStudioFastAPIServer" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">CXAgentStudioFastAPIServer</span><span class="p">(</span><span class="n">tac</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="tac.core.tac.TAC" href="https://twilio.github.io/twilio-agent-connect-python/latest/api/core/#tac.core.TAC">TAC</a></span><span class="p">,</span> <span class="n">voice_channel</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="tac.channels.voice.VoiceChannel" href="https://twilio.github.io/twilio-agent-connect-python/latest/api/channels/#tac.channels.VoiceChannel">VoiceChannel</a></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-internal" title="VoiceS2SChannel (tac_google.connectors.cx_agent_studio.voice_s2s.channel.VoiceS2SChannel)" href="#tac_google.connectors.cx_agent_studio.voice_s2s.channel.VoiceS2SChannel">VoiceS2SChannel</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">messaging_channels</span><span class="p">:</span> <span class="n"><span title="list">list</span></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" title="tac.channels.messaging.MessagingChannel" href="https://twilio.github.io/twilio-agent-connect-python/latest/api/channels/#tac.channels.MessagingChannel">MessagingChannel</a></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n"><span title="tac.server.TACServerConfig">TACServerConfig</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">app</span><span class="p">:</span> <span class="n"><span title="fastapi.FastAPI">FastAPI</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">CXAgentStudioFastAPIServer</span><span class="p">(</span><span class="n">tac</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="tac.core.tac.TAC" href="https://twilio.github.io/twilio-agent-connect-python/latest/api/core/#tac.core.TAC">TAC</a></span><span class="p">,</span> <span class="n">voice_channel</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="tac.channels.voice.VoiceChannel" href="https://twilio.github.io/twilio-agent-connect-python/latest/api/channels/#tac.channels.VoiceChannel">VoiceChannel</a></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-internal" title="VoiceS2SChannel (tac_google.connectors.cx_agent_studio.voice_s2s.channel.VoiceS2SChannel)" href="#tac_google.connectors.cx_agent_studio.voice_s2s.channel.VoiceS2SChannel">VoiceS2SChannel</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">messaging_channels</span><span class="p">:</span> <span class="n"><span title="list">list</span></span><span class="p">[</span><span class="n"><a class="autorefs autorefs-external" title="tac.channels.messaging.MessagingChannel" href="https://twilio.github.io/twilio-agent-connect-python/latest/api/channels/#tac.channels.MessagingChannel">MessagingChannel</a></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-external" title="tac.server.TACServerConfig" href="https://twilio.github.io/twilio-agent-connect-python/latest/api/server/#tac.server.TACServerConfig">TACServerConfig</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">app</span><span class="p">:</span> <span class="n"><span title="fastapi.FastAPI">FastAPI</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">drain_timeout</span><span class="p">:</span> <span class="n"><span title="float">float</span></span> <span class="o">=</span> <span class="n"><a class="autorefs autorefs-internal" title="DEFAULT_DRAIN_TIMEOUT
+
+
+  
+      module-attribute
+   (tac_google.connectors.cx_agent_studio.server.DEFAULT_DRAIN_TIMEOUT)" href="#tac_google.connectors.cx_agent_studio.server.DEFAULT_DRAIN_TIMEOUT">DEFAULT_DRAIN_TIMEOUT</a></span><span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
             <p class="doc doc-class-bases">
-              Bases: <code><span title="tac.server.fastapi_server.TACFastAPIServer">TACFastAPIServer</span></code></p>
+              Bases: <code><a class="autorefs autorefs-external" title="tac.server.fastapi_server.TACFastAPIServer" href="https://twilio.github.io/twilio-agent-connect-python/latest/api/server/#tac.server.TACFastAPIServer">TACFastAPIServer</a></code></p>
 
 
 
@@ -1849,7 +2004,7 @@ no voice channel at all.</p>
                 <code>config</code>
             </td>
             <td>
-                  <code><span title="tac.server.TACServerConfig">TACServerConfig</span> | None</code>
+                  <code><a class="autorefs autorefs-external" title="tac.server.TACServerConfig" href="https://twilio.github.io/twilio-agent-connect-python/latest/api/server/#tac.server.TACServerConfig">TACServerConfig</a> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -1877,8 +2032,45 @@ no voice channel at all.</p>
                   <code>None</code>
             </td>
           </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>drain_timeout</code>
+            </td>
+            <td>
+                  <code><span title="float">float</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Seconds to wait for live calls to end after SIGTERM
+before uvicorn shuts down and closes them. Defaults to 8, which
+leaves time inside Cloud Run's fixed 10 s between SIGTERM and SIGKILL
+for calls closed at the limit to run their end-of-call cleanup.</p>
+              </div>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="DEFAULT_DRAIN_TIMEOUT
+
+
+  
+      module-attribute
+   (tac_google.connectors.cx_agent_studio.server.DEFAULT_DRAIN_TIMEOUT)" href="#tac_google.connectors.cx_agent_studio.server.DEFAULT_DRAIN_TIMEOUT">DEFAULT_DRAIN_TIMEOUT</a></code>
+            </td>
+          </tr>
       </tbody>
     </table>
+        <p>Health checks:</p>
+<ul>
+<li><code>GET /health/live</code> returns 200 while the process is up.</li>
+<li><code>GET /health/ready</code> returns 200 while serving, and 503 once the server
+  is draining.</li>
+</ul>
+<p>The paths avoid a trailing <code>z</code> (as in <code>/healthz</code>): Cloud Run reserves some
+paths ending in <code>z</code> and answers them itself, so they never reach the app.</p>
+<p>Shutdown: <code>start()</code> handles SIGTERM itself. It marks the server as draining,
+refuses new WebSockets on every route (the handshake fails with HTTP 403),
+keeps serving HTTP so webhooks for live calls still land, and waits up to
+<code>drain_timeout</code> for open WebSockets to close before uvicorn shuts down. A
+second SIGTERM, or SIGINT, shuts down at once.</p>
 
 
 
@@ -1898,8 +2090,102 @@ no voice channel at all.</p>
 
 
 
+<div class="doc doc-object doc-attribute">
 
 
+
+<h4 id="tac_google.connectors.cx_agent_studio.server.CXAgentStudioFastAPIServer.draining" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">draining</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+<a href="#tac_google.connectors.cx_agent_studio.server.CXAgentStudioFastAPIServer.draining" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">draining</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Whether the server has started draining and refuses new WebSockets.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="tac_google.connectors.cx_agent_studio.server.CXAgentStudioFastAPIServer.active_websockets" class="doc doc-heading">
+            <span class="doc doc-object-name doc-attribute-name">active_websockets</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+<a href="#tac_google.connectors.cx_agent_studio.server.CXAgentStudioFastAPIServer.active_websockets" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">active_websockets</span><span class="p">:</span> <span class="n"><span title="int">int</span></span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Number of WebSocket connections currently open, on any route.</p>
+
+    </div>
+
+</div>
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="tac_google.connectors.cx_agent_studio.server.CXAgentStudioFastAPIServer.drain" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">drain</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-async"><code>async</code></small>
+  </span>
+
+<a href="#tac_google.connectors.cx_agent_studio.server.CXAgentStudioFastAPIServer.drain" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">drain</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Stop taking WebSockets, then wait for open ones to close.</p>
+<p>Returns once no WebSocket is open, or after <code>drain_timeout</code> seconds,
+whichever comes first. HTTP routes keep serving throughout.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="tac_google.connectors.cx_agent_studio.server.CXAgentStudioFastAPIServer.start" class="doc doc-heading">
+            <span class="doc doc-object-name doc-function-name">start</span>
+
+
+<a href="#tac_google.connectors.cx_agent_studio.server.CXAgentStudioFastAPIServer.start" class="headerlink" title="Permanent link">&para;</a></h4>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">start</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Start uvicorn serving <code>self.app</code>, draining live calls on SIGTERM.</p>
+
+
+    </div>
+
+</div>
 
 
 
@@ -1941,6 +2227,13 @@ flows continuously with no discrete text turns — unlike <code>VoiceChannel</co
 abstract interface.</p>
 <p>Supports neither Conversation Orchestrator nor Conversation Memory for voice,
 unlike <code>VoiceChannel</code> which supports both.</p>
+<p>Dialed number: a call whose dialed number (<code>To</code>) is not one of the configured
+numbers (<code>TWILIO_PHONE_NUMBER</code> or <code>TWILIO_PHONE_NUMBERS</code>) is answered with
+<code>&lt;Reject/&gt;</code>. SIP (<code>sip:</code>) and Twilio Client (<code>client:</code>) calls are not checked. The
+session carries no agent number.</p>
+<p>Escalation: when the agent ends the session with <code>session_escalated</code>, the call is
+transferred to the Studio flow in <code>TWILIO_STUDIO_HANDOFF_FLOW_SID</code> (the same flow
+TAC's voice handoff uses). Without it, the call hangs up and <code>TAC.on_error</code> is told.</p>
 
 
 
@@ -2080,7 +2373,7 @@ If None, uses default configuration (no deployment_id).</p>
   </span>
 
 <a href="#tac_google.connectors.cx_agent_studio.voice_s2s.channel.VoiceS2SChannel.handle_incoming_call" class="headerlink" title="Permanent link">&para;</a></h4>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">handle_incoming_call</span><span class="p">(</span><span class="n">websocket_url</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="str">str</span></span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">handle_incoming_call</span><span class="p">(</span><span class="n">websocket_url</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">twiml_request</span><span class="p">:</span> <span class="n"><span title="tac.models.voice.TwiMLRequest">TwiMLRequest</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="str">str</span></span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -2125,6 +2418,25 @@ as a per-call affinity token. Takes precedence over the
                   <code>None</code>
             </td>
           </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>twiml_request</code>
+            </td>
+            <td>
+                  <code><span title="tac.models.voice.TwiMLRequest">TwiMLRequest</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The incoming Twilio voice webhook. When its dialed
+number (<code>To</code>) is a phone number outside <code>TACConfig.phone_numbers</code>,
+the call is answered with <code>&lt;Reject/&gt;</code> and reported through
+<code>TAC.on_error</code> with <code>dropped_inbound</code>.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
       </tbody>
     </table>
 
@@ -2156,6 +2468,17 @@ as a per-call affinity token. Takes precedence over the
 CES session id is derived from the Twilio call sid), then runs
 Twilio→CES and CES→Twilio concurrently until either side ends the
 call — the first to finish cancels the other.</p>
+<ul>
+<li><strong>Barge-in</strong>: on CES's <code>interruptionSignal</code>, Twilio's buffered agent
+  audio is cleared and the agent-audio resampler restarts.</li>
+<li><strong>End of session</strong>: on <code>endSession</code> (top-level or in <code>sessionOutput</code>),
+  audio CES still sends is played, then the call hangs up once Twilio
+  confirms playback finished (up to 15 s). Interruptions are ignored
+  from then on.</li>
+<li><strong>Escalation</strong>: if <code>endSession.metadata.session_escalated</code> is true, the
+  same playback wait runs, then the call is transferred to the Studio
+  handoff flow before the stream closes.</li>
+</ul>
 
 
     </div>

@@ -10,7 +10,7 @@
       
       
       
-        <link rel="canonical" href="https://twilio.github.io/twilio-agent-connect-google/1.0.0/deploy/cx_agent_studio/">
+        <link rel="canonical" href="https://twilio.github.io/twilio-agent-connect-google/1.1.0/deploy/cx_agent_studio/">
       
       
         <link rel="prev" href="../agent_platform/studio/agent/">
@@ -990,6 +990,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#scaling-and-shutdown" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Scaling and shutdown
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1453,6 +1464,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#scaling-and-shutdown" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Scaling and shutdown
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1838,6 +1860,14 @@ cp<span class="w"> </span>.env.example<span class="w"> </span>.env
 <span class="nv">TWILIO_RCS_SENDER_ID</span><span class="o">=</span>rcs_sender_xxxxxxxxxxxxxxxxxx
 <span class="nv">TWILIO_WHATSAPP_NUMBER</span><span class="o">=</span>whatsapp:+1234567890
 </code></pre></div>
+<p><strong>Multiple numbers:</strong> to run the agent on more than one number or sender, use the
+plural variables: <code>TWILIO_PHONE_NUMBERS</code> (SMS and Voice), <code>TWILIO_RCS_SENDER_IDS</code> and
+<code>TWILIO_WHATSAPP_NUMBERS</code>, each a comma-separated list. They are an allowlist of
+<em>your</em> Twilio numbers, and the first entry is the default sender. The singular
+variables still work and are added to the list. Inbound messages to a number that
+isn't on the list are dropped (voice falls back to the default number), so list
+every number you point at this server, and point each number's Voice and Messaging
+webhook at the same server. Requires <code>twilio-agent-connect&gt;=2.6.0</code>.</p>
 <p>Console paths for all of these are in
 <a href="#twilio-requirements">Twilio Requirements</a>. The four credentials
 (<code>TWILIO_ACCOUNT_SID</code>, <code>TWILIO_AUTH_TOKEN</code>, <code>TWILIO_API_KEY</code>,
@@ -1858,6 +1888,13 @@ configure. The deploy grants it the roles it needs.</p>
 the comments: comment out the "cascaded" block, uncomment the "s2s" block.
 Speech-to-speech voice supports neither Conversation Orchestrator nor
 Conversation Memory. Messaging keeps both either way.</p>
+<p>Speech-to-speech answers a call with <code>&lt;Reject/&gt;</code> when the dialed number isn't in
+<code>TWILIO_PHONE_NUMBER</code> / <code>TWILIO_PHONE_NUMBERS</code>, so list every number whose voice
+webhook points at the server.</p>
+<p>When a speech-to-speech agent escalates (its <code>end_session</code> tool runs with
+<code>session_escalated</code>), the call is transferred to the Studio flow in
+<code>TWILIO_STUDIO_HANDOFF_FLOW_SID</code>, for example one that routes to Flex. Set it in
+<code>.env</code> to enable live-agent transfer; without it, an escalated call hangs up.</p>
 <h3 id="6-deploy">6. Deploy<a class="headerlink" href="#6-deploy" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>make<span class="w"> </span>deploy-all
 </code></pre></div>
@@ -1872,6 +1909,31 @@ Configure Twilio:
 </code></pre></div>
 <p>Copy those webhook URLs for the next section. Re-running <code>make deploy-server</code>
 keeps the same URL, including after switching cascaded/s2s.</p>
+<h3 id="scaling-and-shutdown">Scaling and shutdown<a class="headerlink" href="#scaling-and-shutdown" title="Permanent link">&para;</a></h3>
+<p>The service runs between <code>MIN_INSTANCES</code> (default 1) and <code>MAX_INSTANCES</code>
+(default 10) instances; set either in <code>.env</code> and re-run <code>make deploy-server</code>.
+Running several instances is safe: a call stays on the instance its WebSocket
+reached, and CX Agent Studio keeps conversation history by session id.</p>
+<p>When Cloud Run scales in or rolls out a new revision, it sends the instance
+SIGTERM and kills it 10 s later. That window is fixed; Cloud Run has no setting
+to lengthen it. On SIGTERM the server:</p>
+<ul>
+<li>Answers <code>/health/ready</code> with 503 (<code>/health/live</code> stays 200). Nothing in
+  this deploy probes them; they are for an external health check or load
+  balancer. They avoid <code>/healthz</code>-style names because Cloud Run reserves some
+  paths ending in <code>z</code>
+  (<a href="https://docs.cloud.google.com/run/docs/known-issues">known issues</a>).</li>
+<li>Refuses new WebSockets, while HTTP webhooks keep working.</li>
+<li>Waits up to 8 s for live calls to end, then shuts down. Calls still open
+  after that are cut off, and their end-of-call cleanup (such as an
+  <code>on_conversation_ended</code> hook) gets up to about 2 s, until Cloud Run kills
+  the instance.</li>
+</ul>
+<p>New calls go to other instances, so only a call that runs past those 8 s is
+dropped.</p>
+<p>The drain only waits for calls. The server acknowledges each text message before
+the agent answers it, so if the instance stops while the agent is still working
+on a reply, that reply is lost and Twilio doesn't resend the message.</p>
 <hr />
 <h2 id="twilio-configuration">Twilio Configuration<a class="headerlink" href="#twilio-configuration" title="Permanent link">&para;</a></h2>
 <h3 id="configure-voice-webhook-phone-number">Configure Voice Webhook (Phone Number)<a class="headerlink" href="#configure-voice-webhook-phone-number" title="Permanent link">&para;</a></h3>
